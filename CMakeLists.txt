@@ -1,5 +1,5 @@
-# ORGTransparency: order-independent transparency for OpenRenderGraph hosts. This directory is to become the root of the
-# ORG-Transparency repository; it builds as a subdirectory of a host (BasicRenderer adds it) or on its own.
+# ORGTransparency: order-independent transparency for OpenRenderGraph hosts. This directory is the root of the
+# ORG-Transparency repository: it builds as a subdirectory of a host (BasicRenderer adds it) or on its own.
 #
 # Targets:
 #   ORGTransparency::Contract   (INTERFACE) what a geometry provider draws its transparent fragments through (include/OIT/):
