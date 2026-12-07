@@ -5,7 +5,7 @@
 
 #include "RenderPasses/Base/TypedRenderGraphPass.h"
 #include <OIT/OitAvboitTypes.h>
-#include <OIT/OitFrameSource.h>
+#include <OIT/OitFrame.h>
 
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
@@ -34,7 +34,6 @@ public:
     };
 
     AvboitSetupPass(
-        std::shared_ptr<const IFrameSource> frameSource,
         std::shared_ptr<org::Buffer> frameBuffer,
         std::shared_ptr<org::Buffer> fitStateBuffer,
         Targets targets,
@@ -49,7 +48,6 @@ public:
     void Revision(std::vector<uint64_t>&) const {}
 
 private:
-    std::shared_ptr<const IFrameSource> m_frameSource;
     std::shared_ptr<org::Buffer> m_frameBuffer;
     std::shared_ptr<org::Buffer> m_fitStateBuffer;
     Targets m_targets;

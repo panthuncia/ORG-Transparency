@@ -14,7 +14,8 @@ the transparent raster of any geometry provider.
   around the provider's three phases: setup and adaptive fit, occupancy histogram and depth warp, transmittance integration and
   early depth, and the resolve into the host's colour. With it come two headers for providers and hosts:
   - `OitPhase.h`: `oit::DeclarePhase(builder, oit::Phase)`, what a provider's raster pass declares to draw in a phase;
-  - `OitFrameSource.h`: `oit::IFrameSource`, the frame the host posts (the primary camera and the active debug view).
+  - `OitFrame.h`: `oit::Frame`, the frame the host carries in each frame's host data (the primary camera and the active debug
+    view; `ORGModuleServices/Modules/HostFrame.h`).
 - `ORGTransparency::Samples`: a provider that is not CLod (`OIT/Samples/OitSampleSpheres.h`), a ring of ray-traced glass
   spheres drawn only through the contract.
 

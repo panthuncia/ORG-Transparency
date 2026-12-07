@@ -8,7 +8,7 @@
 #                               (OitDebugViews.h) and the AVBOIT GPU layouts (OitAvboitTypes.h). Standard library only.
 #   ORGTransparency::Avboit     the AVBOIT extension (OIT/OitAvboitExtension.h): its resources, and the screen-space passes
 #                               around a provider's transparent raster (src/AVBOIT); what a provider's raster pass declares per
-#                               phase (OIT/OitPhase.h), and the frame the host gives it (OIT/OitFrameSource.h).
+#                               phase (OIT/OitPhase.h), and the frame the host gives it (OIT/OitFrame.h).
 #   ORGTransparency::Samples    a sample provider that is not CLod (OIT/Samples/OitSampleSpheres.h).
 #
 # The module names nothing of a host or a geometry provider (OitModuleBoundaryAudit): its C++ includes OpenRenderGraph,
@@ -50,7 +50,7 @@ set(OIT_SHADER_ROOT_CONSTANT_HEADERS
 
 add_library(OitAvboit STATIC
     include/OIT/OitAvboitExtension.h
-    include/OIT/OitFrameSource.h
+    include/OIT/OitFrame.h
     include/OIT/OitPhase.h
     include/OIT/OitRootConstants.h
     ${OIT_SHADER_ROOT_CONSTANT_HEADERS}

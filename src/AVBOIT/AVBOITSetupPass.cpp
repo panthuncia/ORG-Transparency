@@ -14,14 +14,12 @@
 namespace oit {
 
 AvboitSetupPass::AvboitSetupPass(
-    std::shared_ptr<const IFrameSource> frameSource,
     std::shared_ptr<org::Buffer> frameBuffer,
     std::shared_ptr<org::Buffer> fitStateBuffer,
     Targets targets,
     uint32_t renderWidth,
     uint32_t renderHeight)
-    : m_frameSource(std::move(frameSource))
-    , m_frameBuffer(std::move(frameBuffer))
+    : m_frameBuffer(std::move(frameBuffer))
     , m_fitStateBuffer(std::move(fitStateBuffer))
     , m_targets(std::move(targets))
 {
@@ -58,7 +56,7 @@ AvboitSetupBindings AvboitSetupPass::Declare(org::PassBuilder& builder)
 
 void AvboitSetupPass::Update(const org::UpdateExecutionContext& executionContext)
 {
-    if (const auto frame = m_frameSource ? m_frameSource->ReadFrame(executionContext.hostData) : nullptr) {
+    if (const auto frame = ReadFrame(executionContext.hostData)) {
         m_frame.debugView = static_cast<uint32_t>(frame->debugView);
         if (frame->hasPrimaryCamera) {
             const auto& camera = frame->primaryCamera;

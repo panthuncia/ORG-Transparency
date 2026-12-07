@@ -26,7 +26,7 @@ static const uint kOitDebugViewFittedVirtualSliceCount = 6u;
 static const uint kOitDebugViewOccupiedVirtualSliceCount = 7u;
 static const uint kOitDebugViewDepthDistributionExponent = 8u;
 
-// Oit::Frame: the frame's constants, written by the setup pass from the host's posted frame (oit::IFrameSource).
+// Oit::Frame: the frame's constants, written by the setup pass from the host's frame (oit::Frame, in the frame's host data).
 struct AvboitFrame
 {
     uint sliceCount;

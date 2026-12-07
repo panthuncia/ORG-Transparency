@@ -9,7 +9,7 @@
 
 #include "Interfaces/IResourceProvider.h"
 #include "Render/RenderGraph/RenderGraphExtension.h"
-#include <OIT/OitFrameSource.h>
+#include <OIT/OitFrame.h>
 
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
@@ -25,8 +25,6 @@ struct OitAvboitOptions {
     // Required. The host's module services: the passes declare their pipelines and command signature through its
     // IModulePipelineService (required).
     org::modules::IModuleHost* host = nullptr;
-    // Required. The host's frame, read once per frame: the primary camera and the active debug view (OitFrameSource.h).
-    std::shared_ptr<const IFrameSource> frameSource;
     // The render size the graph is built for. Read once, when the extension is made: a new size makes a new graph.
     std::function<DirectX::XMUINT2()> renderSize;
     // Whether this build composites transparency through AVBOIT (gathered each build; false emits no passes).

@@ -198,9 +198,6 @@ OitAvboitExtension::OitAvboitExtension(OitAvboitOptions options)
     if (!m_pipelines) {
         throw std::logic_error("OitAvboitExtension needs a module host with an IModulePipelineService (OitAvboitOptions::host)");
     }
-    if (!m_options.frameSource) {
-        throw std::logic_error("OitAvboitExtension needs the host's frame (OitAvboitOptions::frameSource)");
-    }
     if (m_options.renderSize) {
         m_renderSize = m_options.renderSize();
     }
@@ -347,7 +344,6 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
     outPasses.push_back(org::ExternalPassDesc::Render(
         std::string(kSetupPassName),
         std::make_shared<AvboitSetupPass>(
-            m_options.frameSource,
             m_frameBuffer,
             m_fitStateBuffer,
             AvboitSetupPass::Targets{
