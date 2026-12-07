@@ -1,11 +1,9 @@
 // A transparency sample provider (T4): non-CLod geometry composited through the transparency module. It draws a ring of
-// ray-traced sphere impostors (one camera-facing quad each) in the module's three phases and touches AVBOIT only through
-// oit.fragment.v1 (OitShaders/include/oitFragment.hlsli) and the frame only through oit.view.v1 (host/oit_view.hlsli). Occlusion
-// by the opaque frame uses the host's linear depth, bound to the logical slot OitIn::LinearDepth. Shading is its own: each
-// sphere is a tinted, softly lit glass ball, so the sample needs no host shading interface.
+// ray-traced sphere impostors (one camera-facing quad each) in the module's three phases and touches AVBOIT and the frame only
+// through oit.fragment.v2 (OitShaders/include/oitFragment.hlsli): it has no camera of its own, so it draws for the module's
+// primary camera. Occlusion by the opaque frame uses the host's linear depth, bound to the logical slot OitIn::LinearDepth.
+// Shading is its own: each sphere is a tinted, softly lit glass ball, so the sample needs no host shading interface.
 
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
 #include "OitShaders/include/oitFragment.hlsli"
 #include "OitShaders/OIT/Samples/oitSampleSpheresRootConstants.h"
 
@@ -35,14 +33,12 @@ float3 OitSampleTint(uint index)
 [shader("vertex")]
 OitSampleVSOutput OitSampleSpheresVSMain(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 {
-    ConstantBuffer<OitViewConstants> view = OitHostViewConstants();
-    StructuredBuffer<OitCamera> cameras = OitHostCameras();
-    const OitCamera camera = cameras[OitViewMainCameraIndex(view)];
+    const OitFrameCamera camera = OitPrimaryCamera();
     const uint count = OIT_SAMPLE_SPHERES_COUNT;
     const float radius = asfloat(OIT_SAMPLE_SPHERES_SPHERE_RADIUS);
     const float3 center = OitSampleSphereCenter(instanceId, count);
 
-    const float3 toCamera = normalize(OitCameraPosition(camera) - center);
+    const float3 toCamera = normalize(camera.positionWorldSpace - center);
     const float3 up = abs(toCamera.y) > 0.99f ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f);
     const float3 right = normalize(cross(up, toCamera));
     const float3 quadUp = cross(toCamera, right);
@@ -51,7 +47,7 @@ OitSampleVSOutput OitSampleSpheresVSMain(uint vertexId : SV_VertexID, uint insta
     const float3 positionWS = center + toCamera * radius + (right * corner.x + quadUp * corner.y) * radius * 1.5f;
 
     OitSampleVSOutput output;
-    output.position = mul(float4(positionWS, 1.0f), OitCameraViewProjection(camera));
+    output.position = mul(float4(positionWS, 1.0f), camera.viewProjection);
     output.positionWS = positionWS;
     output.sphere = float4(center, radius);
     output.tint = OitSampleTint(instanceId);
@@ -65,37 +61,34 @@ struct OitSampleHit
     float3 normalWS;
     uint2 pixel; // full resolution
     uint2 lowPixel;
-    CLodAVBOITConfig config;
 };
 
 // Traces the fragment's camera ray against its sphere and tests the hit against the opaque frame. False: no visible hit.
 bool OitSampleTrace(OitSampleVSOutput input, out OitSampleHit hit)
 {
     hit = (OitSampleHit)0;
-    ConstantBuffer<OitViewConstants> view = OitHostViewConstants();
-    StructuredBuffer<OitCamera> cameras = OitHostCameras();
-    const OitCamera camera = cameras[OitViewMainCameraIndex(view)];
-    StructuredBuffer<CLodAVBOITConfig> configs = ResourceDescriptorHeap[OIT_SAMPLE_SPHERES_CONFIG_DESCRIPTOR_INDEX];
-    hit.config = configs[0];
+    const OitFrameCamera camera = OitPrimaryCamera();
+    const uint2 renderSize = OitRenderSize();
+    const uint2 lowResolutionSize = OitLowResolutionSize();
 
     const uint2 rasterPixel = (uint2)input.position.xy;
     if (OIT_SAMPLE_SPHERES_LOW_RESOLUTION != 0u)
     {
         hit.lowPixel = rasterPixel;
-        hit.pixel = min(rasterPixel * CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR + CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR / 2u,
-            uint2(OitViewScreenResX(view) - 1u, OitViewScreenResY(view) - 1u));
+        hit.pixel = min(rasterPixel * AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR + AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR / 2u,
+            renderSize - 1u);
     }
     else
     {
         hit.pixel = rasterPixel;
-        hit.lowPixel = rasterPixel / CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR;
+        hit.lowPixel = rasterPixel / AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR;
     }
-    if (hit.lowPixel.x >= hit.config.lowResolutionWidth || hit.lowPixel.y >= hit.config.lowResolutionHeight)
+    if (any(hit.lowPixel >= lowResolutionSize))
     {
         return false;
     }
 
-    const float3 origin = OitCameraPosition(camera);
+    const float3 origin = camera.positionWorldSpace;
     const float3 direction = normalize(input.positionWS - origin);
     const float3 offset = origin - input.sphere.xyz;
     const float b = dot(offset, direction);
@@ -112,7 +105,7 @@ bool OitSampleTrace(OitSampleVSOutput input, out OitSampleHit hit)
     }
     hit.positionWS = origin + direction * t;
     hit.normalWS = normalize(hit.positionWS - input.sphere.xyz);
-    hit.linearDepth = -mul(float4(hit.positionWS, 1.0f), OitCameraView(camera)).z;
+    hit.linearDepth = -mul(float4(hit.positionWS, 1.0f), camera.view).z;
 
     Texture2D<float> opaqueLinearDepth = ResourceDescriptorHeap[ResourceDescriptorIndex(OitIn::LinearDepth)];
     return hit.linearDepth < opaqueLinearDepth[hit.pixel];
@@ -133,7 +126,7 @@ void OitSampleSpheresOccupancyPSMain(OitSampleVSOutput input)
     {
         return;
     }
-    OitWriteOccupancy(hit.config, hit.lowPixel, hit.linearDepth);
+    OitWriteOccupancy(hit.lowPixel, hit.linearDepth);
 }
 
 [shader("pixel")]
@@ -144,12 +137,10 @@ void OitSampleSpheresCapturePSMain(OitSampleVSOutput input)
     {
         return;
     }
-    ConstantBuffer<OitViewConstants> view = OitHostViewConstants();
-    StructuredBuffer<OitCamera> cameras = OitHostCameras();
-    const OitCamera camera = cameras[OitViewMainCameraIndex(view)];
-    const float3 viewWS = normalize(hit.positionWS - OitCameraPosition(camera));
+    const OitFrameCamera camera = OitPrimaryCamera();
+    const float3 viewWS = normalize(hit.positionWS - camera.positionWorldSpace);
     const float alpha = OitSampleAlpha(hit, viewWS);
-    OitCaptureExtinction(hit.config, hit.lowPixel, hit.linearDepth, alpha, input.tint, 1.0f);
+    OitCaptureExtinction(hit.lowPixel, hit.linearDepth, alpha, input.tint, 1.0f);
 }
 
 struct OitSampleShadeOutput
@@ -168,14 +159,12 @@ OitSampleShadeOutput OitSampleSpheresShadePSMain(OitSampleVSOutput input)
     {
         return output;
     }
-    ConstantBuffer<OitViewConstants> view = OitHostViewConstants();
-    StructuredBuffer<OitCamera> cameras = OitHostCameras();
-    const OitCamera camera = cameras[OitViewMainCameraIndex(view)];
-    const float3 viewWS = normalize(hit.positionWS - OitCameraPosition(camera));
+    const OitFrameCamera camera = OitPrimaryCamera();
+    const float3 viewWS = normalize(hit.positionWS - camera.positionWorldSpace);
     const float alpha = OitSampleAlpha(hit, viewWS);
 
     float3 transmittance;
-    if (!OitShadeTransmittance(hit.config, view, hit.pixel, hit.linearDepth, transmittance))
+    if (!OitShadeTransmittance(hit.pixel, hit.linearDepth, transmittance))
     {
         return output;
     }

@@ -10,8 +10,9 @@ namespace org::modules { class IModuleHost; }
 
 // A transparency sample provider : geometry that is not CLod's, composited through the
 // transparency module. It draws a ring of tinted glass spheres (ray-traced impostors) in the module's three phases
-// (OitAnchors.h), declares the module's resources by their oit::res names and its host imports by oit::in names
-// (OitResourceNames.h), and its shaders (samples/shaders/oitSampleSpheres.hlsl, staged as OitShaders/samples/) use only oit.fragment.v1 and oit.view.v1.
+// (OitAnchors.h), declares each phase's resources with oit::DeclarePhase (OitPhase.h) and the host's linear depth by its
+// oit::in name (OitResourceNames.h), and its shaders (samples/shaders/oitSampleSpheres.hlsl, staged as OitShaders/samples/)
+// use only oit.fragment.v2.
 // It needs the transparency module's extension in the graph (in BasicRenderer that comes with CLod's transparent technique)
 // and composites beside CLod's transparent raster. Give its extension the host's transparency bindings (BasicRenderer:
 // MakeBrOitBindings) and the epoch the transparency module runs in. BasicRenderer's demo adds it with BR_DEMO_OIT_SAMPLE.

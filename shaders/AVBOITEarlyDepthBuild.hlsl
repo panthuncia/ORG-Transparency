@@ -1,9 +1,7 @@
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
-#include "OitShaders/OIT/RootConstants/avboitEarlyDepthBuildRootConstants.h"
+#include "OitShaders/include/avboitCommon.hlsli"
 
 float ComputeConservativeEarlyDepthWarpedSliceCoordinate(
-    CLodAVBOITConfig config,
+    AvboitParams config,
     uint zeroTransmittanceSlice)
 {
     const float guaranteedZeroLookupSliceCoordinate = (float)zeroTransmittanceSlice + 1.0f;
@@ -12,17 +10,13 @@ float ComputeConservativeEarlyDepthWarpedSliceCoordinate(
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void CLodAVBOITEarlyDepthBuildCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+void AvboitEarlyDepthBuildCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    StructuredBuffer<CLodAVBOITConfig> configBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_EARLY_DEPTH_BUILD_CONFIG_DESCRIPTOR_INDEX];
-    Texture2D<uint> zeroTransmittanceSliceTexture =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_EARLY_DEPTH_BUILD_ZERO_SLICE_DESCRIPTOR_INDEX];
-    RWStructuredBuffer<CLodAVBOITEarlyDepthTileIndirectCommand> tileCommandsBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_EARLY_DEPTH_BUILD_COMMANDS_DESCRIPTOR_INDEX];
-    RWStructuredBuffer<uint> tileCommandCountBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_EARLY_DEPTH_BUILD_COMMAND_COUNT_DESCRIPTOR_INDEX];
-    const CLodAVBOITConfig config = configBuffer[0];
+    Texture2D<uint> zeroTransmittanceSliceTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::ZeroTransmittanceSlice)];
+    RWStructuredBuffer<AvboitEarlyDepthTileIndirectCommand> tileCommandsBuffer =
+        ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::EarlyDepthTileCommands)];
+    RWStructuredBuffer<uint> tileCommandCountBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::EarlyDepthTileCount)];
+    const AvboitParams config = AvboitLoadParams();
 
     if (dispatchThreadId.x >= config.lowResolutionWidth ||
         dispatchThreadId.y >= config.lowResolutionHeight ||
@@ -48,7 +42,7 @@ void CLodAVBOITEarlyDepthBuildCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     uint commandIndex = 0u;
     InterlockedAdd(tileCommandCountBuffer[0], 1u, commandIndex);
 
-    CLodAVBOITEarlyDepthTileIndirectCommand command;
+    AvboitEarlyDepthTileIndirectCommand command;
     command.lowResolutionPixelX = lowPixel.x;
     command.lowResolutionPixelY = lowPixel.y;
     command.zeroTransmittanceSlice = zeroTransmittanceSlice;

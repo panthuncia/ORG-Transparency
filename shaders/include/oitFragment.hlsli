@@ -1,35 +1,72 @@
 #ifndef OIT_FRAGMENT_HLSLI
 #define OIT_FRAGMENT_HLSLI
 
-// The transparency module's fragment interface (oit.fragment.v1): what a geometry provider's transparent pixel shaders call in
-// each phase, so the provider knows nothing of AVBOIT's volumes. A provider's pass binds the frame's AVBOIT configuration
-// (oit::res::Config, CLodAVBOITConfig) and declares the phase's resources (OitResourceNames.h); its fragments then call:
+// The transparency module's fragment interface (oit.fragment.v2): what a geometry provider's transparent pixel shaders call in
+// each phase, on plain values, so the provider knows nothing of AVBOIT's volumes and the module nothing of the provider's
+// materials. A provider's pass declares the phase's resources with oit::DeclarePhase (OIT/OitPhase.h); its fragments then
+// call:
 //
 //   occupancy phase (low resolution raster):
-//     void OitWriteOccupancy(config, uint2 lowPixel, float linearDepth)
+//     void OitWriteOccupancy(uint2 lowPixel, float linearDepth)
 //   capture phase (extinction; low or full resolution raster):
-//     void OitCaptureExtinction(config, uint2 lowPixel, float linearDepth, float alpha, float3 albedo, float lowResolutionPixelCoverage)
+//     void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, float3 transmissionTint, float lowResolutionPixelCoverage)
 //         lowResolutionPixelCoverage: the share of a low resolution pixel one fragment covers (1 for a low resolution raster,
-//         1 / CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR^2 for a full resolution one)
+//         1 / AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR^2 for a full resolution one)
 //   shade phase (full resolution raster, three render targets: accumulation, normalization, shading extinction):
-//     bool OitShadeTransmittance(config, OitViewConstants view, uint2 pixel, float linearDepth, out float3 transmittance)
+//     bool OitShadeTransmittance(uint2 pixel, float linearDepth, out float3 transmittance)
 //         false: the fragment is hidden behind the transmittance threshold and writes zeros
-//     void OitShadeOutputs(float alpha, float3 albedo, float3 transmittance, float3 radiance,
+//     void OitShadeOutputs(float opacity, float3 transmissionTint, float3 transmittance, float3 radiance,
 //                          out float4 accumulation, out float4 normalization, out float4 shadingExtinction)
+//   any phase:
+//     uint2 OitRenderSize(), OitLowResolutionSize()   the full and low resolution sizes the module's targets have
+//     OitFrameCamera OitPrimaryCamera()                the primary camera the module composites for (position, view,
+//                                                      viewProjection as rasterized; row vectors), for a provider
+//                                                      without a camera of its own
 //
-// alpha is the fragment's opacity (saturated), albedo the tint chromatic extinction uses, radiance what the host's shading
-// returns (oit.shading.v1 OitHostShade). A provider tests its fragments against its own opaque depth before calling these.
-// The helpers below them (slice coordinates, transmittance sampling) are include/oit/avboitCommon.hlsli's.
+// opacity is the fragment's (saturated); transmissionTint the colour light passing through it keeps (chromatic extinction:
+// white or grey is plain extinction); radiance what the fragment sends towards the camera, however the provider shades it.
+// A provider tests its fragments against its own opaque depth before calling these.
 
 #include "OitShaders/include/avboitCommon.hlsli"
 
-void OitWriteOccupancy(CLodAVBOITConfig config, uint2 lowPixel, float linearDepth)
+struct OitFrameCamera
 {
+    float3 positionWorldSpace;
+    float4x4 view;
+    float4x4 viewProjection;
+};
+
+uint2 OitRenderSize()
+{
+    const AvboitFrame frame = AvboitLoadFrame();
+    return uint2(frame.renderWidth, frame.renderHeight);
+}
+
+uint2 OitLowResolutionSize()
+{
+    const AvboitFrame frame = AvboitLoadFrame();
+    return uint2(frame.lowResolutionWidth, frame.lowResolutionHeight);
+}
+
+OitFrameCamera OitPrimaryCamera()
+{
+    const AvboitFrame frame = AvboitLoadFrame();
+    OitFrameCamera camera;
+    camera.positionWorldSpace = frame.cameraPositionWorldSpace.xyz;
+    camera.view = frame.cameraView;
+    camera.viewProjection = frame.cameraViewProjection;
+    return camera;
+}
+
+
+void OitWriteOccupancy(uint2 lowPixel, float linearDepth)
+{
+    const AvboitParams config = AvboitLoadParams();
     const float virtualSliceCoordinate = ComputeBaseDepthSliceCoordinate(config, linearDepth);
     const uint virtualSliceIndex0 = min((uint)floor(virtualSliceCoordinate), config.virtualSliceCount - 1u);
     const uint virtualSliceIndex1 = min(virtualSliceIndex0 + 1u, config.virtualSliceCount - 1u);
-    RWTexture2D<float> occupancyTexture = ResourceDescriptorHeap[config.occupancyUAVDescriptorIndex];
-    RWTexture2D<uint> occupancySliceMaskTexture = ResourceDescriptorHeap[config.occupancySliceMaskUAVDescriptorIndex];
+    RWTexture2D<float> occupancyTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Occupancy)];
+    RWTexture2D<uint> occupancySliceMaskTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::OccupancySliceMask)];
     occupancyTexture[lowPixel] = 1.0f;
 
     const uint sliceBit0 = 1u << virtualSliceIndex0;
@@ -39,24 +76,25 @@ void OitWriteOccupancy(CLodAVBOITConfig config, uint2 lowPixel, float linearDept
     InterlockedOr(occupancySliceMaskTexture[lowPixel], occupancySliceMask, ignoredOccupancyMask);
 }
 
-void OitCaptureExtinction(CLodAVBOITConfig config, uint2 lowPixel, float linearDepth, float alpha, float3 albedo, float lowResolutionPixelCoverage)
+void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, float3 transmissionTint, float lowResolutionPixelCoverage)
 {
+    const AvboitParams config = AvboitLoadParams();
     const float sliceCoordinate = ComputeDepthSliceCoordinate(config, linearDepth);
     const uint sliceIndex0 = min((uint)floor(sliceCoordinate), config.sliceCount - 1u);
     const uint sliceIndex1 = min(sliceIndex0 + 1u, config.sliceCount - 1u);
 
-    const float opticalDepth = -log(max(1.0f - alpha, 1.0e-4f)) * lowResolutionPixelCoverage;
+    const float opticalDepth = -log(max(1.0f - opacity, 1.0e-4f)) * lowResolutionPixelCoverage;
     const float sliceWeight1 = saturate(sliceCoordinate - (float)sliceIndex0);
     const float sliceWeight0 = 1.0f - sliceWeight1;
 
-    const bool useChromaticExtinction = UsesChromaticTransmittance(albedo);
+    const bool useChromaticExtinction = UsesChromaticTransmittance(transmissionTint);
     const float opticalDepth0 = opticalDepth * sliceWeight0;
     const float opticalDepth1 = opticalDepth * sliceWeight1;
 
     if (!useChromaticExtinction)
     {
-        uint quantizedExtinction0 = (uint)round(opticalDepth0 * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE);
-        uint quantizedExtinction1 = (uint)round(opticalDepth1 * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE);
+        uint quantizedExtinction0 = (uint)round(opticalDepth0 * AVBOIT_EXTINCTION_QUANTIZATION_SCALE);
+        uint quantizedExtinction1 = (uint)round(opticalDepth1 * AVBOIT_EXTINCTION_QUANTIZATION_SCALE);
         if (quantizedExtinction0 == 0u && quantizedExtinction1 == 0u)
         {
             if (sliceWeight0 >= sliceWeight1)
@@ -69,7 +107,7 @@ void OitCaptureExtinction(CLodAVBOITConfig config, uint2 lowPixel, float linearD
             }
         }
 
-        RWTexture2DArray<uint> scalarExtinctionTexture = ResourceDescriptorHeap[config.scalarExtinctionUAVDescriptorIndex];
+        RWTexture2DArray<uint> scalarExtinctionTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Extinction)];
         uint ignored;
         if (quantizedExtinction0 != 0u)
         {
@@ -82,17 +120,17 @@ void OitCaptureExtinction(CLodAVBOITConfig config, uint2 lowPixel, float linearD
         return;
     }
 
-    const float3 chromaticOpticalDepth0 = ComputeChromaticExtinctionOpticalDepth(opticalDepth0, albedo);
-    const float3 chromaticOpticalDepth1 = ComputeChromaticExtinctionOpticalDepth(opticalDepth1, albedo);
+    const float3 chromaticOpticalDepth0 = ComputeChromaticExtinctionOpticalDepth(opticalDepth0, transmissionTint);
+    const float3 chromaticOpticalDepth1 = ComputeChromaticExtinctionOpticalDepth(opticalDepth1, transmissionTint);
     uint4 quantizedChromaticExtinction0 = uint4(
-        (uint)round(chromaticOpticalDepth0.r * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE),
-        (uint)round(chromaticOpticalDepth0.g * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE),
-        (uint)round(chromaticOpticalDepth0.b * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE),
+        (uint)round(chromaticOpticalDepth0.r * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
+        (uint)round(chromaticOpticalDepth0.g * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
+        (uint)round(chromaticOpticalDepth0.b * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
         0u);
     uint4 quantizedChromaticExtinction1 = uint4(
-        (uint)round(chromaticOpticalDepth1.r * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE),
-        (uint)round(chromaticOpticalDepth1.g * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE),
-        (uint)round(chromaticOpticalDepth1.b * CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE),
+        (uint)round(chromaticOpticalDepth1.r * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
+        (uint)round(chromaticOpticalDepth1.g * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
+        (uint)round(chromaticOpticalDepth1.b * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
         0u);
     if ((quantizedChromaticExtinction0.x | quantizedChromaticExtinction0.y | quantizedChromaticExtinction0.z | quantizedChromaticExtinction1.x | quantizedChromaticExtinction1.y | quantizedChromaticExtinction1.z) == 0u)
     {
@@ -106,7 +144,7 @@ void OitCaptureExtinction(CLodAVBOITConfig config, uint2 lowPixel, float linearD
         }
     }
 
-    RWTexture2DArray<uint> chromaticExtinctionTexture = ResourceDescriptorHeap[config.chromaticExtinctionUAVDescriptorIndex];
+    RWTexture2DArray<uint> chromaticExtinctionTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::ChromaticExtinction)];
     uint ignored;
     if ((quantizedChromaticExtinction0.x | quantizedChromaticExtinction0.y | quantizedChromaticExtinction0.z) != 0u)
     {
@@ -140,26 +178,26 @@ void OitCaptureExtinction(CLodAVBOITConfig config, uint2 lowPixel, float linearD
     }
 }
 
-bool OitShadeTransmittance(CLodAVBOITConfig config, OitViewConstants view, uint2 pixel, float linearDepth, out float3 transmittance)
+bool OitShadeTransmittance(uint2 pixel, float linearDepth, out float3 transmittance)
 {
+    const AvboitParams config = AvboitLoadParams();
     const float sliceCoordinate = ComputeDepthSliceCoordinate(config, linearDepth);
-    Texture2DArray<float4> integratedTransmittanceTexture = ResourceDescriptorHeap[config.shadingTransmittanceSRVDescriptorIndex];
+    Texture2DArray<float4> integratedTransmittanceTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::IntegratedTransmittance)];
     transmittance = SampleIntegratedTransmittanceAtSliceCoordinate(
         integratedTransmittanceTexture,
         config,
-        view,
         pixel,
         sliceCoordinate);
     return max(transmittance.r, max(transmittance.g, transmittance.b)) > max(config.zeroTransmittanceThreshold, 1.0e-4f);
 }
 
-void OitShadeOutputs(float alpha, float3 albedo, float3 transmittance, float3 radiance,
+void OitShadeOutputs(float opacity, float3 transmissionTint, float3 transmittance, float3 radiance,
     out float4 accumulation, out float4 normalization, out float4 shadingExtinction)
 {
-    const float3 weight = alpha * transmittance;
-    const float scalarOpticalDepth = -log(max(1.0f - alpha, 1.0e-4f));
-    const float3 shadingOpticalDepth = UsesChromaticTransmittance(albedo)
-        ? ComputeChromaticExtinctionOpticalDepth(scalarOpticalDepth, albedo)
+    const float3 weight = opacity * transmittance;
+    const float scalarOpticalDepth = -log(max(1.0f - opacity, 1.0e-4f));
+    const float3 shadingOpticalDepth = UsesChromaticTransmittance(transmissionTint)
+        ? ComputeChromaticExtinctionOpticalDepth(scalarOpticalDepth, transmissionTint)
         : scalarOpticalDepth.xxx;
     accumulation = float4(radiance * weight, 0.0f);
     normalization = float4(weight, 0.0f);

@@ -1,53 +1,73 @@
 #ifndef AVBOIT_TYPES_HLSLI
 #define AVBOIT_TYPES_HLSLI
 
-// AVBOIT order-independent transparency GPU types and defaults. structs.hlsli includes this at their original
-// position, so declaration order is unchanged.
+// The AVBOIT GPU layouts and defaults (C++: OIT/OitAvboitTypes.h), and the module's debug views (OIT/OitDebugViews.h).
 
-static const uint CLOD_AVBOIT_VBOIT_DEFAULT_SLICE_COUNT = 16u;
-static const uint CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT = 32u;
-static const uint CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION = 8192u;
-static const uint CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR = 4u;
-static const float CLOD_AVBOIT_VBOIT_EXTINCTION_QUANTIZATION_SCALE = 4096.0f;
-static const float CLOD_AVBOIT_VBOIT_DEFAULT_DEPTH_DISTRIBUTION_EXPONENT = 1.0f;
-static const float CLOD_AVBOIT_VBOIT_DEFAULT_LOOKUP_DEPTH_BIAS_IN_SLICES = 2.0f;
-static const float CLOD_AVBOIT_VBOIT_DEFAULT_ZERO_TRANSMITTANCE_THRESHOLD = 1.0e-3f;
-static const float CLOD_AVBOIT_VBOIT_DEFAULT_RESOLUTION_SCALE = 0.25f;
-static const float CLOD_AVBOIT_VBOIT_MIN_DEPTH_DISTRIBUTION_EXPONENT = 0.5f;
-static const float CLOD_AVBOIT_VBOIT_MAX_DEPTH_DISTRIBUTION_EXPONENT = 2.0f;
+static const uint AVBOIT_DEFAULT_SLICE_COUNT = 16u;
+static const uint AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT = 32u;
+static const uint AVBOIT_DEPTH_WARP_LUT_RESOLUTION = 8192u;
+static const uint AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR = 4u;
+static const float AVBOIT_EXTINCTION_QUANTIZATION_SCALE = 4096.0f;
+static const float AVBOIT_DEFAULT_DEPTH_DISTRIBUTION_EXPONENT = 1.0f;
+static const float AVBOIT_DEFAULT_LOOKUP_DEPTH_BIAS_IN_SLICES = 2.0f;
+static const float AVBOIT_DEFAULT_ZERO_TRANSMITTANCE_THRESHOLD = 1.0e-3f;
+static const float AVBOIT_DEFAULT_RESOLUTION_SCALE = 0.25f;
+static const float AVBOIT_MIN_DEPTH_DISTRIBUTION_EXPONENT = 0.5f;
+static const float AVBOIT_MAX_DEPTH_DISTRIBUTION_EXPONENT = 2.0f;
 
-struct CLodAVBOITConfig
+// oit::DebugView.
+static const uint kOitDebugViewNone = 0u;
+static const uint kOitDebugViewTransmittance = 1u;
+static const uint kOitDebugViewCoverage = 2u;
+static const uint kOitDebugViewZeroSlice = 3u;
+static const uint kOitDebugViewVirtualSliceCount = 4u;
+static const uint kOitDebugViewPhysicalSliceCount = 5u;
+static const uint kOitDebugViewFittedVirtualSliceCount = 6u;
+static const uint kOitDebugViewOccupiedVirtualSliceCount = 7u;
+static const uint kOitDebugViewDepthDistributionExponent = 8u;
+
+// Oit::Frame: the frame's constants, written by the setup pass from the host's posted frame (oit::IFrameSource).
+struct AvboitFrame
 {
-    uint occupancyUAVDescriptorIndex;
-    uint coverageUAVDescriptorIndex;
-    uint occupancySliceMaskUAVDescriptorIndex;
-    uint depthWarpLUTSRVDescriptorIndex;
-    uint scalarExtinctionUAVDescriptorIndex;
-    uint chromaticExtinctionUAVDescriptorIndex;
-    uint integratedTransmittanceUAVDescriptorIndex;
-    uint shadingTransmittanceSRVDescriptorIndex;
-    uint zeroTransmittanceSliceUAVDescriptorIndex;
     uint sliceCount;
-    uint virtualSliceCount;
+    uint maxVirtualSliceCount;
     uint lowResolutionWidth;
     uint lowResolutionHeight;
-    float viewNearDepth;
+    uint renderWidth;
+    uint renderHeight;
+    uint debugView;             // kOitDebugView*
+    uint pad0;
+    float viewNearDepth;        // the primary view's near and far plane distances, which the depth slices span
     float viewFarDepth;
-    float depthDistributionExponent;
+    float defaultDepthDistributionExponent;
     float lookupDepthBiasInSlices;
     float zeroTransmittanceThreshold;
-    float pad0;
+    uint3 pad1;
+    // The primary camera: world to view and world to clip as rasterized (row vectors), and the projection without jitter.
+    float4 cameraPositionWorldSpace;
+    row_major float4x4 cameraView;
+    row_major float4x4 cameraViewProjection;
+    row_major float4x4 cameraUnjitteredProjection;
 };
 
-static const uint CLOD_AVBOIT_VBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT = 1u;
+// Oit::SliceLayout: this frame's virtual slice count and depth distribution, which the adaptive fit writes before the
+// occupancy phase.
+struct AvboitSliceLayout
+{
+    uint virtualSliceCount;
+    float depthDistributionExponent;
+    uint2 pad;
+};
 
-struct CLodAVBOITDepthWarpLUTEntry
+static const uint AVBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT = 1u;
+
+struct AvboitDepthWarpLUTEntry
 {
     float warpedSliceCoordinate;
     uint flags;
 };
 
-struct CLodAVBOITFitState
+struct AvboitFitState
 {
     uint fittedVirtualSliceCount;
     uint occupiedVirtualSliceCount;
@@ -55,7 +75,7 @@ struct CLodAVBOITFitState
     uint pad1;
 };
 
-struct CLodAVBOITEarlyDepthTileIndirectCommand
+struct AvboitEarlyDepthTileIndirectCommand
 {
     uint lowResolutionPixelX;
     uint lowResolutionPixelY;

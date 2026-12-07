@@ -1,5 +1,6 @@
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
+// The early depth (after the integration): one quad per low resolution tile whose transmittance reached zero, at the depth
+// behind which nothing can be seen, so a provider's shading raster skips what AVBOIT would weigh as zero.
+
 #include "OitShaders/include/avboitCommon.hlsli"
 #include "OitShaders/OIT/RootConstants/avboitEarlyDepthRootConstants.h"
 
@@ -11,17 +12,17 @@ struct AVBOITEarlyDepthVSOutput
 [shader("vertex")]
 AVBOITEarlyDepthVSOutput AVBOITEarlyDepthTileVSMain(uint vertexID : SV_VertexID)
 {
-    ConstantBuffer<OitViewConstants> perFrameBuffer = OitHostViewConstants();
+    const AvboitFrame frame = AvboitLoadFrame();
 
     const uint2 lowPixel = uint2(
-        CLOD_AVBOIT_VBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_X,
-        CLOD_AVBOIT_VBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_Y);
-    const uint2 tileMin = lowPixel * CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR;
+        AVBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_X,
+        AVBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_Y);
+    const uint2 tileMin = lowPixel * AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR;
     const uint2 tileMax = min(
         tileMin + uint2(
-            CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR,
-            CLOD_AVBOIT_VBOIT_DEFAULT_DOWNSAMPLE_FACTOR),
-        uint2(OitViewScreenResX(perFrameBuffer), OitViewScreenResY(perFrameBuffer)));
+            AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR,
+            AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR),
+        uint2(frame.renderWidth, frame.renderHeight));
     const float2 quadCorner = float2(
         (vertexID == 1u || vertexID == 3u) ? 1.0f : 0.0f,
         vertexID >= 2u ? 1.0f : 0.0f);
@@ -29,14 +30,14 @@ AVBOITEarlyDepthVSOutput AVBOITEarlyDepthTileVSMain(uint vertexID : SV_VertexID)
 
     AVBOITEarlyDepthVSOutput output;
     output.position = float4(
-        pixelPosition.x / max((float)OitViewScreenResX(perFrameBuffer), 1.0f) * 2.0f - 1.0f,
-        1.0f - pixelPosition.y / max((float)OitViewScreenResY(perFrameBuffer), 1.0f) * 2.0f,
+        pixelPosition.x / max((float)frame.renderWidth, 1.0f) * 2.0f - 1.0f,
+        1.0f - pixelPosition.y / max((float)frame.renderHeight, 1.0f) * 2.0f,
         0.0f,
         1.0f);
     return output;
 }
 
-float ComputeDepthFromBaseSliceCoordinate(CLodAVBOITConfig config, float baseSliceCoordinate)
+float ComputeDepthFromBaseSliceCoordinate(AvboitParams config, float baseSliceCoordinate)
 {
     const uint domainSliceCount = max(config.virtualSliceCount, max(config.sliceCount, 1u));
     if (domainSliceCount <= 1u)
@@ -50,15 +51,7 @@ float ComputeDepthFromBaseSliceCoordinate(CLodAVBOITConfig config, float baseSli
     return lerp(config.viewNearDepth, config.viewFarDepth, normalizedDepth);
 }
 
-float ComputeHardwareDepthFromLinearDepth(float linearDepth, OitCamera camera)
-{
-    const float nearPlane = max(OitCameraZNear(camera), 1.0e-5f);
-    const float farPlane = max(OitCameraZFar(camera), nearPlane + 1.0e-5f);
-    const float clampedLinearDepth = clamp(linearDepth, nearPlane, farPlane);
-    return saturate((farPlane - (nearPlane * farPlane) / clampedLinearDepth) / (farPlane - nearPlane));
-}
-
-float InvertWarpedSliceCoordinate(CLodAVBOITConfig config, float warpedSliceCoordinate)
+float InvertWarpedSliceCoordinate(AvboitParams config, float warpedSliceCoordinate)
 {
     if (config.sliceCount <= 1u)
     {
@@ -70,25 +63,24 @@ float InvertWarpedSliceCoordinate(CLodAVBOITConfig config, float warpedSliceCoor
         0.0f,
         (float)(config.sliceCount - 1u));
 
-    if (config.depthWarpLUTSRVDescriptorIndex == 0xFFFFFFFFu || config.virtualSliceCount == 0u)
+    if (config.virtualSliceCount == 0u)
     {
         return clampedWarpedSliceCoordinate *
             ((float)(max(config.virtualSliceCount, max(config.sliceCount, 1u)) - 1u) / (float)(config.sliceCount - 1u));
     }
 
-    StructuredBuffer<CLodAVBOITDepthWarpLUTEntry> depthWarpLUT =
-        ResourceDescriptorHeap[config.depthWarpLUTSRVDescriptorIndex];
+    StructuredBuffer<AvboitDepthWarpLUTEntry> depthWarpLUT = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::DepthWarpLUT)];
 
     uint lowerLUTIndex = 0u;
-    uint upperLUTIndex = CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u;
+    uint upperLUTIndex = AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u;
     [unroll(13)]
     for (uint iterationIndex = 0u; iterationIndex < 13u; ++iterationIndex)
     {
         const uint midLUTIndex = (lowerLUTIndex + upperLUTIndex) >> 1u;
-        const CLodAVBOITDepthWarpLUTEntry midDepthWarpEntry = depthWarpLUT[midLUTIndex];
+        const AvboitDepthWarpLUTEntry midDepthWarpEntry = depthWarpLUT[midLUTIndex];
         if (midDepthWarpEntry.warpedSliceCoordinate < clampedWarpedSliceCoordinate)
         {
-            lowerLUTIndex = min(midLUTIndex + 1u, CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
+            lowerLUTIndex = min(midLUTIndex + 1u, AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
         }
         else
         {
@@ -96,20 +88,20 @@ float InvertWarpedSliceCoordinate(CLodAVBOITConfig config, float warpedSliceCoor
         }
     }
 
-    const uint lutIndex1 = min(upperLUTIndex, CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
+    const uint lutIndex1 = min(upperLUTIndex, AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
     if (lutIndex1 == 0u)
     {
         return ComputeBaseSliceCoordinateFromDepthWarpLUTSampleCoordinate(config, 0.0f);
     }
 
     const uint lutIndex0 = lutIndex1 - 1u;
-    const CLodAVBOITDepthWarpLUTEntry depthWarpEntry0 = depthWarpLUT[lutIndex0];
-    if ((depthWarpEntry0.flags & CLOD_AVBOIT_VBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT) == 0u)
+    const AvboitDepthWarpLUTEntry depthWarpEntry0 = depthWarpLUT[lutIndex0];
+    if ((depthWarpEntry0.flags & AVBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT) == 0u)
     {
         return ComputeBaseSliceCoordinateFromDepthWarpLUTSampleCoordinate(config, (float)lutIndex1);
     }
 
-    const CLodAVBOITDepthWarpLUTEntry depthWarpEntry1 = depthWarpLUT[lutIndex1];
+    const AvboitDepthWarpLUTEntry depthWarpEntry1 = depthWarpLUT[lutIndex1];
     const float segmentExtent = max(
         depthWarpEntry1.warpedSliceCoordinate - depthWarpEntry0.warpedSliceCoordinate,
         1.0e-5f);
@@ -121,7 +113,7 @@ float InvertWarpedSliceCoordinate(CLodAVBOITConfig config, float warpedSliceCoor
 }
 
 float ComputeConservativeEarlyDepthWarpedSliceCoordinate(
-    CLodAVBOITConfig config,
+    AvboitParams config,
     uint zeroTransmittanceSlice)
 {
     const float guaranteedZeroLookupSliceCoordinate =
@@ -132,29 +124,25 @@ float ComputeConservativeEarlyDepthWarpedSliceCoordinate(
 [shader("pixel")]
 float AVBOITEarlyDepthPSMain(AVBOITEarlyDepthVSOutput input) : SV_Depth
 {
-    ConstantBuffer<OitViewConstants> perFrameBuffer = OitHostViewConstants();
-    StructuredBuffer<OitCamera> cameraBuffer = OitHostCameras();
-    StructuredBuffer<CLodAVBOITConfig> configBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_EARLY_DEPTH_CONFIG_DESCRIPTOR_INDEX];
-
-    const CLodAVBOITConfig config = configBuffer[0];
+    const AvboitFrame frame = AvboitLoadFrame();
+    const AvboitParams config = AvboitLoadParams();
     const uint2 pixel = uint2(input.position.xy);
     if (config.sliceCount == 0u ||
-        pixel.x >= OitViewScreenResX(perFrameBuffer) ||
-        pixel.y >= OitViewScreenResY(perFrameBuffer))
+        pixel.x >= frame.renderWidth ||
+        pixel.y >= frame.renderHeight)
     {
         discard;
     }
 
     const uint2 lowPixel = uint2(
-        CLOD_AVBOIT_VBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_X,
-        CLOD_AVBOIT_VBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_Y);
+        AVBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_X,
+        AVBOIT_EARLY_DEPTH_TILE_LOW_PIXEL_Y);
     if (lowPixel.x >= config.lowResolutionWidth || lowPixel.y >= config.lowResolutionHeight)
     {
         discard;
     }
 
-    const uint zeroTransmittanceSlice = CLOD_AVBOIT_VBOIT_EARLY_DEPTH_TILE_ZERO_SLICE;
+    const uint zeroTransmittanceSlice = AVBOIT_EARLY_DEPTH_TILE_ZERO_SLICE;
     if (zeroTransmittanceSlice >= config.sliceCount)
     {
         discard;
@@ -169,6 +157,5 @@ float AVBOITEarlyDepthPSMain(AVBOITEarlyDepthVSOutput input) : SV_Depth
 
     const float baseSliceCoordinate = InvertWarpedSliceCoordinate(config, conservativeWarpedSliceCoordinate);
     const float linearDepth = max(ComputeDepthFromBaseSliceCoordinate(config, baseSliceCoordinate), config.viewNearDepth);
-    const OitCamera mainCamera = cameraBuffer[OitViewMainCameraIndex(perFrameBuffer)];
-    return ComputeHardwareDepthFromLinearDepth(linearDepth, mainCamera);
+    return AvboitHardwareDepth(frame, linearDepth);
 }

@@ -1,74 +1,60 @@
 #pragma once
 
-#include <functional>
 #include <memory>
-#include <optional>
-
-#include <OIT/OitAvboitExtension.h>
+#include <vector>
 
 #include "RenderPasses/Base/TypedRenderGraphPass.h"
 #include <OIT/OitAvboitTypes.h>
-#include <ORGModuleServices/Modules/RecordHelpers.h>
-#include <array>
-#include <vector>
+#include <OIT/OitFrameSource.h>
 
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
 
-struct AVBOITSetupFrameData {
+namespace oit {
+
+struct AvboitSetupFrameData {
     std::vector<rhi::ClearValue> targetClears;
 };
 
-struct AVBOITSetupBindings {
+struct AvboitSetupBindings {
     struct Clear {
         std::vector<org::DeclaredViewToken> shaderViews, cpuViews;
     };
     std::vector<Clear> clears;
     std::vector<org::DeclaredViewToken> targets;
-    org::DeclaredViewToken depthWarp, scalarExtinction, chromaticExtinction;
-    org::DeclaredViewToken integratedTransmittance, shadingTransmittance;
 };
 
-class AVBOITSetupPass final : public org::TypedRenderGraphPass<AVBOITSetupPass,
-    AVBOITSetupFrameData, AVBOITSetupBindings> {
+// The frame's start: writes Oit::Frame from the host's posted frame (Update), initializes the fit state once, and clears
+// the volumes and targets the phases accumulate into.
+class AvboitSetupPass final : public org::TypedRenderGraphPass<AvboitSetupPass, AvboitSetupFrameData, AvboitSetupBindings> {
 public:
-    AVBOITSetupPass(
-        std::function<std::optional<oit::ViewDepthRange>(const org::IHostExecutionData*)> primaryViewDepthRange,
-        std::shared_ptr<org::Buffer> configBuffer,
-        std::shared_ptr<org::Buffer> fitStateBuffer,
-        std::shared_ptr<org::Buffer> depthWarpLUTBuffer,
-        std::shared_ptr<org::PixelBuffer> occupancyTexture,
-        std::shared_ptr<org::PixelBuffer> coverageTexture,
-        std::shared_ptr<org::PixelBuffer> occupancySliceMaskTexture,
-        std::shared_ptr<org::PixelBuffer> scalarExtinctionTexture,
-        std::shared_ptr<org::PixelBuffer> chromaticExtinctionTexture,
-        std::shared_ptr<org::PixelBuffer> integratedTransmittanceTexture,
-        std::shared_ptr<org::PixelBuffer> zeroTransmittanceSliceTexture,
-        std::shared_ptr<org::PixelBuffer> accumulationTexture,
-        std::shared_ptr<org::PixelBuffer> normalizationTexture,
-        std::shared_ptr<org::PixelBuffer> shadingExtinctionTexture);
+    struct Targets {
+        std::shared_ptr<org::PixelBuffer> occupancy, occupancySliceMask, integratedTransmittance, zeroTransmittanceSlice;
+        std::shared_ptr<org::PixelBuffer> accumulation, normalization, shadingExtinction;
+    };
 
-    AVBOITSetupBindings Declare(org::PassBuilder& builder);
+    AvboitSetupPass(
+        std::shared_ptr<const IFrameSource> frameSource,
+        std::shared_ptr<org::Buffer> frameBuffer,
+        std::shared_ptr<org::Buffer> fitStateBuffer,
+        Targets targets,
+        uint32_t renderWidth,
+        uint32_t renderHeight);
+
+    AvboitSetupBindings Declare(org::PassBuilder& builder);
     void Update(const org::UpdateExecutionContext& executionContext) override;
-    AVBOITSetupFrameData Prepare(const AVBOITSetupBindings&,
-        const org::PassPrepareContext& preparation) const;
-    static void Record(const AVBOITSetupBindings&, const AVBOITSetupFrameData&, org::PassRecordContext&);
+    AvboitSetupFrameData Prepare(const AvboitSetupBindings&, const org::PassPrepareContext& preparation) const;
+    static void Record(const AvboitSetupBindings&, const AvboitSetupFrameData&, org::PassRecordContext&);
+    // Kept recordings: Record bakes only its bindings and fixed clear values; Oit::Frame is an upload, not part of the list.
+    void Revision(std::vector<uint64_t>&) const {}
 
 private:
-    std::function<std::optional<oit::ViewDepthRange>(const org::IHostExecutionData*)> m_primaryViewDepthRange;
-    std::shared_ptr<org::Buffer> m_configBuffer;
+    std::shared_ptr<const IFrameSource> m_frameSource;
+    std::shared_ptr<org::Buffer> m_frameBuffer;
     std::shared_ptr<org::Buffer> m_fitStateBuffer;
-    std::shared_ptr<org::Buffer> m_depthWarpLUTBuffer;
-    std::shared_ptr<org::PixelBuffer> m_occupancyTexture;
-    std::shared_ptr<org::PixelBuffer> m_coverageTexture;
-    std::shared_ptr<org::PixelBuffer> m_occupancySliceMaskTexture;
-    std::shared_ptr<org::PixelBuffer> m_scalarExtinctionTexture;
-    std::shared_ptr<org::PixelBuffer> m_chromaticExtinctionTexture;
-    std::shared_ptr<org::PixelBuffer> m_integratedTransmittanceTexture;
-    std::shared_ptr<org::PixelBuffer> m_zeroTransmittanceSliceTexture;
-    std::shared_ptr<org::PixelBuffer> m_accumulationTexture;
-    std::shared_ptr<org::PixelBuffer> m_normalizationTexture;
-    std::shared_ptr<org::PixelBuffer> m_shadingExtinctionTexture;
-    CLodAVBOITConfig m_config{};
+    Targets m_targets;
+    AvboitFrame m_frame{};
     bool m_fitStateInitialized = false;
 };
+
+} // namespace oit

@@ -1,22 +1,20 @@
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
-#include "OitShaders/OIT/RootConstants/avboitDepthWarpRootConstants.h"
+#include "OitShaders/include/avboitCommon.hlsli"
 
 float ComputeMappedRankCoordinate(uint rank, float rankScale)
 {
     return (float)rank * rankScale;
 }
 
-bool IsVirtualSliceOccupied(StructuredBuffer<uint> occupancyHistogramBuffer, CLodAVBOITConfig config, uint sliceIndex)
+bool IsVirtualSliceOccupied(StructuredBuffer<uint> occupancyHistogramBuffer, AvboitParams config, uint sliceIndex)
 {
     return sliceIndex < config.virtualSliceCount && occupancyHistogramBuffer[sliceIndex] != 0u;
 }
 
-uint CountOccupiedVirtualSlices(StructuredBuffer<uint> occupancyHistogramBuffer, CLodAVBOITConfig config)
+uint CountOccupiedVirtualSlices(StructuredBuffer<uint> occupancyHistogramBuffer, AvboitParams config)
 {
     uint occupiedCount = 0u;
-    [unroll(CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
-    for (uint sliceIndex = 0u; sliceIndex < CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++sliceIndex)
+    [unroll(AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
+    for (uint sliceIndex = 0u; sliceIndex < AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++sliceIndex)
     {
         if (sliceIndex >= config.virtualSliceCount)
         {
@@ -28,13 +26,13 @@ uint CountOccupiedVirtualSlices(StructuredBuffer<uint> occupancyHistogramBuffer,
     return occupiedCount;
 }
 
-uint GetOccupiedRankAtOrBefore(StructuredBuffer<uint> occupancyHistogramBuffer, CLodAVBOITConfig config, uint sliceIndex, out bool found)
+uint GetOccupiedRankAtOrBefore(StructuredBuffer<uint> occupancyHistogramBuffer, AvboitParams config, uint sliceIndex, out bool found)
 {
     found = false;
     uint occupiedRank = 0u;
     uint previousOccupiedRank = 0u;
-    [unroll(CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
-    for (uint prefixIndex = 0u; prefixIndex < CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
+    [unroll(AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
+    for (uint prefixIndex = 0u; prefixIndex < AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
     {
         if (prefixIndex >= config.virtualSliceCount)
         {
@@ -57,12 +55,12 @@ uint GetOccupiedRankAtOrBefore(StructuredBuffer<uint> occupancyHistogramBuffer, 
     return previousOccupiedRank;
 }
 
-uint GetOccupiedRankAtOrAfter(StructuredBuffer<uint> occupancyHistogramBuffer, CLodAVBOITConfig config, uint sliceIndex, out bool found)
+uint GetOccupiedRankAtOrAfter(StructuredBuffer<uint> occupancyHistogramBuffer, AvboitParams config, uint sliceIndex, out bool found)
 {
     found = false;
     uint occupiedRank = 0u;
-    [unroll(CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
-    for (uint prefixIndex = 0u; prefixIndex < CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
+    [unroll(AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
+    for (uint prefixIndex = 0u; prefixIndex < AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
     {
         if (prefixIndex >= config.virtualSliceCount)
         {
@@ -86,11 +84,11 @@ uint GetOccupiedRankAtOrAfter(StructuredBuffer<uint> occupancyHistogramBuffer, C
     return 0u;
 }
 
-uint GetNextOccupiedSliceIndex(StructuredBuffer<uint> occupancyHistogramBuffer, CLodAVBOITConfig config, uint sliceIndex, out bool found)
+uint GetNextOccupiedSliceIndex(StructuredBuffer<uint> occupancyHistogramBuffer, AvboitParams config, uint sliceIndex, out bool found)
 {
     found = false;
-    [unroll(CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
-    for (uint prefixIndex = 0u; prefixIndex < CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
+    [unroll(AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
+    for (uint prefixIndex = 0u; prefixIndex < AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
     {
         if (prefixIndex >= config.virtualSliceCount)
         {
@@ -107,12 +105,12 @@ uint GetNextOccupiedSliceIndex(StructuredBuffer<uint> occupancyHistogramBuffer, 
     return 0u;
 }
 
-uint GetPreviousOccupiedSliceIndex(StructuredBuffer<uint> occupancyHistogramBuffer, CLodAVBOITConfig config, uint sliceIndex, out bool found)
+uint GetPreviousOccupiedSliceIndex(StructuredBuffer<uint> occupancyHistogramBuffer, AvboitParams config, uint sliceIndex, out bool found)
 {
     found = false;
     uint previousSliceIndex = 0u;
-    [unroll(CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
-    for (uint prefixIndex = 0u; prefixIndex < CLOD_AVBOIT_VBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
+    [unroll(AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT)]
+    for (uint prefixIndex = 0u; prefixIndex < AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT; ++prefixIndex)
     {
         if (prefixIndex >= config.virtualSliceCount)
         {
@@ -129,7 +127,7 @@ uint GetPreviousOccupiedSliceIndex(StructuredBuffer<uint> occupancyHistogramBuff
     return previousSliceIndex;
 }
 
-float ComputeLinearFallbackWarpedCoordinate(CLodAVBOITConfig config, float baseSliceCoordinate)
+float ComputeLinearFallbackWarpedCoordinate(AvboitParams config, float baseSliceCoordinate)
 {
     const uint sourceDomainSliceCount = max(config.virtualSliceCount, max(config.sliceCount, 1u));
     if (sourceDomainSliceCount <= 1u || config.sliceCount <= 1u)
@@ -143,7 +141,7 @@ float ComputeLinearFallbackWarpedCoordinate(CLodAVBOITConfig config, float baseS
 
 float ComputeWarpedSliceCoordinateFromHistogram(
     StructuredBuffer<uint> occupancyHistogramBuffer,
-    CLodAVBOITConfig config,
+    AvboitParams config,
     float baseSliceCoordinate)
 {
     const float clampedBaseSliceCoordinate = clamp(
@@ -233,7 +231,7 @@ float ComputeWarpedSliceCoordinateFromHistogram(
 
 bool ShouldFilterToNextLUTSample(
     StructuredBuffer<uint> occupancyHistogramBuffer,
-    CLodAVBOITConfig config,
+    AvboitParams config,
     float baseSliceCoordinate0,
     float baseSliceCoordinate1)
 {
@@ -246,43 +244,39 @@ bool ShouldFilterToNextLUTSample(
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void CLodAVBOITDepthWarpCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+void AvboitDepthWarpCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    StructuredBuffer<CLodAVBOITConfig> configBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_DEPTH_WARP_CONFIG_DESCRIPTOR_INDEX];
-    StructuredBuffer<uint> occupancyHistogramBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_DEPTH_WARP_HISTOGRAM_DESCRIPTOR_INDEX];
-    RWStructuredBuffer<CLodAVBOITDepthWarpLUTEntry> depthWarpLUTBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_DESCRIPTOR_INDEX];
-    const CLodAVBOITConfig config = configBuffer[0];
+    StructuredBuffer<uint> occupancyHistogramBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::OccupancyHistogram)];
+    RWStructuredBuffer<AvboitDepthWarpLUTEntry> depthWarpLUTBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::DepthWarpLUT)];
+    const AvboitParams config = AvboitLoadParams();
     const uint lutIndex = dispatchThreadId.x;
 
-    if (lutIndex >= CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION)
+    if (lutIndex >= AVBOIT_DEPTH_WARP_LUT_RESOLUTION)
     {
         return;
     }
 
-    CLodAVBOITDepthWarpLUTEntry depthWarpEntry;
+    AvboitDepthWarpLUTEntry depthWarpEntry;
     const float baseSliceCoordinate = config.virtualSliceCount <= 1u
         ? 0.0f
-        : ((float)lutIndex / (float)(CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u)) *
+        : ((float)lutIndex / (float)(AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u)) *
             (float)(config.virtualSliceCount - 1u);
     depthWarpEntry.warpedSliceCoordinate = ComputeWarpedSliceCoordinateFromHistogram(
         occupancyHistogramBuffer,
         config,
         baseSliceCoordinate);
-    if (lutIndex + 1u < CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION)
+    if (lutIndex + 1u < AVBOIT_DEPTH_WARP_LUT_RESOLUTION)
     {
         const float nextBaseSliceCoordinate = config.virtualSliceCount <= 1u
             ? 0.0f
-            : ((float)(lutIndex + 1u) / (float)(CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u)) *
+            : ((float)(lutIndex + 1u) / (float)(AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u)) *
                 (float)(config.virtualSliceCount - 1u);
         depthWarpEntry.flags = ShouldFilterToNextLUTSample(
             occupancyHistogramBuffer,
             config,
             baseSliceCoordinate,
             nextBaseSliceCoordinate)
-        ? CLOD_AVBOIT_VBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT
+        ? AVBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT
             : 0u;
     }
     else

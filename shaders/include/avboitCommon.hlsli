@@ -1,23 +1,71 @@
-#ifndef CLOD_AVBOIT_VBOIT_COMMON_HLSLI
-#define CLOD_AVBOIT_VBOIT_COMMON_HLSLI
+#ifndef AVBOIT_COMMON_HLSLI
+#define AVBOIT_COMMON_HLSLI
 
-// The transparency module's fragment helpers (oit.fragment.v1): what a geometry provider's transparent raster passes call to
-// write AVBOIT's occupancy and extinction volumes and to shade against the integrated transmittance. CLod's are
-// CLodShaders/AVBOITCapture.hlsl and AVBOITShade.hlsl (with CLodShaders/include/clodTransparentSurface.hlsli); the module's own
-// screen-space passes (shaders/oit/) use them too. Everything here reads the frame through host/oit_view.hlsli and the AVBOIT
-// configuration (CLodAVBOITConfig, include/oit/avboitTypes.hlsli) a provider's pass binds from oit::res::Config.
+// The transparency module's AVBOIT helpers, shared by its screen-space passes and its fragment interface (oit.fragment.v2,
+// oitFragment.hlsli). They read the module's own resources by name: Oit::Frame (the frame's constants), Oit::SliceLayout
+// (the adaptive fit's layout for the frame) and Oit::DepthWarpLUT; a pass that calls them declares those names.
 //
+//   AvboitFrame AvboitLoadFrame()                         this frame's constants (Oit::Frame)
+//   AvboitParams AvboitLoadParams()                       the slice layout the helpers below take (Oit::Frame + Oit::SliceLayout)
 //   float GetAVBOITLuma(float3 value), bool UsesChromaticTransmittance(float3 tint)
 //   float3 ComputeChromaticExtinctionOpticalDepth(float scalarOpticalDepth, float3 tint)
-//   uint GetChromaticExtinctionSliceIndex(config, sliceIndex, channelIndex)
-//   float ComputeBaseDepthSliceCoordinate(config, depth), ComputeDepthSliceCoordinate(config, depth)
-//                                                       a fragment's depth to its (depth-warped) slice coordinate
-//   float ComputeLookupSliceCoordinate(config, sliceCoordinate)
-//   float3 SampleIntegratedTransmittanceAtSliceCoordinate(integratedTransmittance, config, OitViewConstants view, pixel,
-//                                                       sliceCoordinate)   the transmittance in front of a fragment
+//   uint GetChromaticExtinctionSliceIndex(params, sliceIndex, channelIndex)
+//   float ComputeBaseDepthSliceCoordinate(params, depth), ComputeDepthSliceCoordinate(params, depth)
+//                                                         a fragment's depth to its (depth-warped) slice coordinate
+//   float ComputeLookupSliceCoordinate(params, sliceCoordinate)
+//   float3 SampleIntegratedTransmittanceAtSliceCoordinate(integratedTransmittance, params, pixel, sliceCoordinate)
+//                                                         the transmittance in front of a fragment
+//   float AvboitHardwareDepth(AvboitFrame frame, float linearDepth)
+//                                                         a linear depth as the primary camera's projection writes it
 
-#include "host/oit_view.hlsli"
+#include "ORGModuleServices/Modules/orgModuleAbi.hlsli"
 #include "OitShaders/include/avboitTypes.hlsli"
+
+// The slice layout every helper takes: the frame's constants with the adaptive fit's virtual slice count and depth
+// distribution for the frame.
+struct AvboitParams
+{
+    uint sliceCount;
+    uint virtualSliceCount;
+    uint lowResolutionWidth;
+    uint lowResolutionHeight;
+    uint renderWidth;
+    uint renderHeight;
+    float viewNearDepth;
+    float viewFarDepth;
+    float depthDistributionExponent;
+    float lookupDepthBiasInSlices;
+    float zeroTransmittanceThreshold;
+};
+
+AvboitFrame AvboitLoadFrame()
+{
+    ConstantBuffer<AvboitFrame> frame = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Frame)];
+    return frame;
+}
+
+AvboitParams AvboitMakeParams(AvboitFrame frame, AvboitSliceLayout layout)
+{
+    AvboitParams params;
+    params.sliceCount = frame.sliceCount;
+    params.virtualSliceCount = layout.virtualSliceCount;
+    params.lowResolutionWidth = frame.lowResolutionWidth;
+    params.lowResolutionHeight = frame.lowResolutionHeight;
+    params.renderWidth = frame.renderWidth;
+    params.renderHeight = frame.renderHeight;
+    params.viewNearDepth = frame.viewNearDepth;
+    params.viewFarDepth = frame.viewFarDepth;
+    params.depthDistributionExponent = layout.depthDistributionExponent;
+    params.lookupDepthBiasInSlices = frame.lookupDepthBiasInSlices;
+    params.zeroTransmittanceThreshold = frame.zeroTransmittanceThreshold;
+    return params;
+}
+
+AvboitParams AvboitLoadParams()
+{
+    StructuredBuffer<AvboitSliceLayout> layout = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::SliceLayout)];
+    return AvboitMakeParams(AvboitLoadFrame(), layout[0]);
+}
 
 float GetAVBOITLuma(float3 value)
 {
@@ -41,12 +89,12 @@ float3 ComputeChromaticExtinctionOpticalDepth(float scalarOpticalDepth, float3 t
     return scalarOpticalDepth * (channelAbsorption / averageAbsorption.xxx);
 }
 
-uint GetChromaticExtinctionSliceIndex(CLodAVBOITConfig config, uint sliceIndex, uint channelIndex)
+uint GetChromaticExtinctionSliceIndex(AvboitParams config, uint sliceIndex, uint channelIndex)
 {
     return sliceIndex + channelIndex * config.sliceCount;
 }
 
-float ComputeDepthWarpLUTSampleCoordinate(CLodAVBOITConfig config, float baseSliceCoordinate)
+float ComputeDepthWarpLUTSampleCoordinate(AvboitParams config, float baseSliceCoordinate)
 {
     if (config.virtualSliceCount <= 1u)
     {
@@ -54,45 +102,45 @@ float ComputeDepthWarpLUTSampleCoordinate(CLodAVBOITConfig config, float baseSli
     }
 
     return saturate(baseSliceCoordinate / (float)(config.virtualSliceCount - 1u)) *
-        (float)(CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
+        (float)(AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
 }
 
-float ComputeBaseSliceCoordinateFromDepthWarpLUTSampleCoordinate(CLodAVBOITConfig config, float lutSampleCoordinate)
+float ComputeBaseSliceCoordinateFromDepthWarpLUTSampleCoordinate(AvboitParams config, float lutSampleCoordinate)
 {
     if (config.virtualSliceCount <= 1u)
     {
         return 0.0f;
     }
 
-    return saturate(lutSampleCoordinate / (float)(CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u)) *
+    return saturate(lutSampleCoordinate / (float)(AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u)) *
         (float)(config.virtualSliceCount - 1u);
 }
 
 float SampleDepthWarpLUT(
-    StructuredBuffer<CLodAVBOITDepthWarpLUTEntry> depthWarpLUT,
+    StructuredBuffer<AvboitDepthWarpLUTEntry> depthWarpLUT,
     float lutSampleCoordinate)
 {
     const uint lutIndex0 = min(
         (uint)floor(lutSampleCoordinate),
-        CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
+        AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
     const uint lutIndex1 = min(
         lutIndex0 + 1u,
-        CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
-    const CLodAVBOITDepthWarpLUTEntry depthWarpEntry0 = depthWarpLUT[lutIndex0];
+        AVBOIT_DEPTH_WARP_LUT_RESOLUTION - 1u);
+    const AvboitDepthWarpLUTEntry depthWarpEntry0 = depthWarpLUT[lutIndex0];
     if (lutIndex0 == lutIndex1 ||
-        (depthWarpEntry0.flags & CLOD_AVBOIT_VBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT) == 0u)
+        (depthWarpEntry0.flags & AVBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT) == 0u)
     {
         return depthWarpEntry0.warpedSliceCoordinate;
     }
 
-    const CLodAVBOITDepthWarpLUTEntry depthWarpEntry1 = depthWarpLUT[lutIndex1];
+    const AvboitDepthWarpLUTEntry depthWarpEntry1 = depthWarpLUT[lutIndex1];
     return lerp(
         depthWarpEntry0.warpedSliceCoordinate,
         depthWarpEntry1.warpedSliceCoordinate,
         saturate(lutSampleCoordinate - (float)lutIndex0));
 }
 
-float ComputeBaseDepthSliceCoordinate(CLodAVBOITConfig config, float depth)
+float ComputeBaseDepthSliceCoordinate(AvboitParams config, float depth)
 {
     const float depthRange = max(config.viewFarDepth - config.viewNearDepth, 1.0e-5f);
     const float normalizedDepth = saturate((depth - config.viewNearDepth) / depthRange);
@@ -102,20 +150,19 @@ float ComputeBaseDepthSliceCoordinate(CLodAVBOITConfig config, float depth)
     return distributedDepth * (float)(domainSliceCount - 1u);
 }
 
-float ComputeDepthSliceCoordinate(CLodAVBOITConfig config, float depth)
+float ComputeDepthSliceCoordinate(AvboitParams config, float depth)
 {
     const float baseSliceCoordinate = ComputeBaseDepthSliceCoordinate(config, depth);
-    if (config.depthWarpLUTSRVDescriptorIndex == 0xFFFFFFFFu || config.virtualSliceCount == 0u)
+    if (config.virtualSliceCount == 0u)
     {
         return baseSliceCoordinate;
     }
 
-    StructuredBuffer<CLodAVBOITDepthWarpLUTEntry> depthWarpLUT =
-        ResourceDescriptorHeap[config.depthWarpLUTSRVDescriptorIndex];
+    StructuredBuffer<AvboitDepthWarpLUTEntry> depthWarpLUT = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::DepthWarpLUT)];
     return SampleDepthWarpLUT(depthWarpLUT, ComputeDepthWarpLUTSampleCoordinate(config, baseSliceCoordinate));
 }
 
-float ComputeLookupSliceCoordinate(CLodAVBOITConfig config, float sliceCoordinate)
+float ComputeLookupSliceCoordinate(AvboitParams config, float sliceCoordinate)
 {
     return clamp(
         sliceCoordinate - config.lookupDepthBiasInSlices,
@@ -125,22 +172,21 @@ float ComputeLookupSliceCoordinate(CLodAVBOITConfig config, float sliceCoordinat
 
 float3 SampleIntegratedTransmittanceAtSliceCoordinate(
     Texture2DArray<float4> integratedTransmittanceTexture,
-    CLodAVBOITConfig config,
-    OitViewConstants perFrameBuffer,
+    AvboitParams config,
     uint2 pixel,
     float sliceCoordinate)
 {
     if (config.sliceCount == 0u ||
         config.lowResolutionWidth == 0u ||
         config.lowResolutionHeight == 0u ||
-        OitViewScreenResX(perFrameBuffer) == 0u ||
-        OitViewScreenResY(perFrameBuffer) == 0u)
+        config.renderWidth == 0u ||
+        config.renderHeight == 0u)
     {
         return 1.0f.xxx;
     }
 
     const float2 uv = (float2(pixel) + 0.5f) /
-        float2((float)OitViewScreenResX(perFrameBuffer), (float)OitViewScreenResY(perFrameBuffer));
+        float2((float)config.renderWidth, (float)config.renderHeight);
     const float lookupSliceCoordinate = ComputeLookupSliceCoordinate(config, sliceCoordinate);
     const uint sliceIndex = min((uint)floor(lookupSliceCoordinate), config.sliceCount - 1u);
     const float sliceLerpFactor = saturate(lookupSliceCoordinate - (float)sliceIndex);
@@ -154,4 +200,17 @@ float3 SampleIntegratedTransmittanceAtSliceCoordinate(
     return lerp(previousTransmittance, currentTransmittance, sliceLerpFactor);
 }
 
-#endif // CLOD_AVBOIT_VBOIT_COMMON_HLSLI
+// The hardware depth the primary camera's projection gives a view-space distance (row vectors; view space looks down -z),
+// clamped to the view's depth range: the early depth writes it, and a provider's shading raster is tested against it.
+float AvboitHardwareDepth(AvboitFrame frame, float linearDepth)
+{
+    const float nearPlane = max(frame.viewNearDepth, 1.0e-5f);
+    const float farPlane = max(frame.viewFarDepth, nearPlane + 1.0e-5f);
+    const float viewZ = -clamp(linearDepth, nearPlane, farPlane);
+    const float4x4 projection = frame.cameraUnjitteredProjection;
+    const float clipZ = viewZ * projection[2][2] + projection[3][2];
+    const float clipW = viewZ * projection[2][3] + projection[3][3];
+    return saturate(clipZ / clipW);
+}
+
+#endif // AVBOIT_COMMON_HLSLI

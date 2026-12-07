@@ -1,30 +1,22 @@
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
 #include "OitShaders/include/avboitCommon.hlsli"
-#include "OitShaders/OIT/RootConstants/avboitDepthWarpRootConstants.h"
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void CLodAVBOITOccupancyRemapCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+void AvboitOccupancyRemapCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    StructuredBuffer<CLodAVBOITConfig> configBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_DEPTH_WARP_CONFIG_DESCRIPTOR_INDEX];
-    StructuredBuffer<CLodAVBOITDepthWarpLUTEntry> depthWarpLUTBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_DEPTH_WARP_LUT_DESCRIPTOR_INDEX];
-    const CLodAVBOITConfig config = configBuffer[0];
+    StructuredBuffer<AvboitDepthWarpLUTEntry> depthWarpLUTBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::DepthWarpLUT)];
+    const AvboitParams config = AvboitLoadParams();
 
     if (config.sliceCount == 0u ||
         config.virtualSliceCount == 0u ||
         dispatchThreadId.x >= config.lowResolutionWidth ||
-        dispatchThreadId.y >= config.lowResolutionHeight ||
-        config.occupancyUAVDescriptorIndex == 0xFFFFFFFFu ||
-        config.occupancySliceMaskUAVDescriptorIndex == 0xFFFFFFFFu)
+        dispatchThreadId.y >= config.lowResolutionHeight)
     {
         return;
     }
 
-    RWTexture2D<float> occupancyTexture = ResourceDescriptorHeap[config.occupancyUAVDescriptorIndex];
-    RWTexture2D<uint> occupancySliceMaskTexture = ResourceDescriptorHeap[config.occupancySliceMaskUAVDescriptorIndex];
+    RWTexture2D<float> occupancyTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Occupancy)];
+    RWTexture2D<uint> occupancySliceMaskTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::OccupancySliceMask)];
 
     const uint2 lowPixel = dispatchThreadId.xy;
     if (occupancyTexture[lowPixel] <= 0.0f)

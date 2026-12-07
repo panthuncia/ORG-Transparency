@@ -1,29 +1,21 @@
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
-#include "OitShaders/OIT/RootConstants/avboitOccupancyHistogramRootConstants.h"
+#include "OitShaders/include/avboitCommon.hlsli"
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void CLodAVBOITOccupancyHistogramCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+void AvboitOccupancyHistogramCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    StructuredBuffer<CLodAVBOITConfig> configBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_OCCUPANCY_HISTOGRAM_CONFIG_DESCRIPTOR_INDEX];
-    const CLodAVBOITConfig config = configBuffer[0];
+    const AvboitParams config = AvboitLoadParams();
 
     if (config.virtualSliceCount == 0u ||
         dispatchThreadId.x >= config.lowResolutionWidth ||
-        dispatchThreadId.y >= config.lowResolutionHeight ||
-        config.occupancyUAVDescriptorIndex == 0xFFFFFFFFu ||
-        config.occupancySliceMaskUAVDescriptorIndex == 0xFFFFFFFFu ||
-        CLOD_AVBOIT_VBOIT_OCCUPANCY_HISTOGRAM_BUFFER_DESCRIPTOR_INDEX == 0xFFFFFFFFu)
+        dispatchThreadId.y >= config.lowResolutionHeight)
     {
         return;
     }
 
-    RWTexture2D<float> occupancyTexture = ResourceDescriptorHeap[config.occupancyUAVDescriptorIndex];
-    RWTexture2D<uint> occupancySliceMaskTexture = ResourceDescriptorHeap[config.occupancySliceMaskUAVDescriptorIndex];
-    RWStructuredBuffer<uint> occupancyHistogramBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_OCCUPANCY_HISTOGRAM_BUFFER_DESCRIPTOR_INDEX];
+    RWTexture2D<float> occupancyTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Occupancy)];
+    RWTexture2D<uint> occupancySliceMaskTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::OccupancySliceMask)];
+    RWStructuredBuffer<uint> occupancyHistogramBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::OccupancyHistogram)];
 
     const uint2 lowPixel = dispatchThreadId.xy;
     if (occupancyTexture[lowPixel] <= 0.0f)

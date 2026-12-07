@@ -1,35 +1,36 @@
 #include "AVBOIT/AVBOITEarlyDepthPass.h"
-#include "Render/PassBuilders.h"
 
-#include <OIT/OitResourceNames.h>
-#include <ORGModuleServices/Modules/ModulePipelineService.h>
-#include <OIT/OitAvboitTypes.h>
+#include "AVBOIT/AVBOITComputePass.h"
+#include "Render/PassBuilders.h"
 #include "Resources/Buffers/Buffer.h"
 #include "Resources/PixelBuffer.h"
+#include <OIT/OitAvboitTypes.h>
+#include <OIT/OitResourceNames.h>
+#include <ORGModuleServices/Modules/ModulePipelineService.h>
+#include <ORGModuleServices/Modules/RecordHelpers.h>
 
-#include <OIT/OitRootConstants.h>
-#include <OIT/RootConstants/avboitEarlyDepthRootConstants.h>
+namespace oit {
 
-AVBOITEarlyDepthPass::AVBOITEarlyDepthPass(
+AvboitEarlyDepthPass::AvboitEarlyDepthPass(
     org::modules::IModulePipelineService& pipelines,
-    std::shared_ptr<org::Buffer> configBuffer,
     std::shared_ptr<org::Buffer> tileCommandsBuffer,
     std::shared_ptr<org::Buffer> tileCountBuffer,
     std::shared_ptr<org::PixelBuffer> earlyDepthTexture)
     : m_pipelines(pipelines)
-    , m_configBuffer(std::move(configBuffer))
     , m_tileCommandsBuffer(std::move(tileCommandsBuffer))
     , m_tileCountBuffer(std::move(tileCountBuffer))
     , m_earlyDepthTexture(std::move(earlyDepthTexture))
 {
 }
 
-AVBOITEarlyDepthBindings AVBOITEarlyDepthPass::Declare(org::PassBuilder& builder)
+AvboitEarlyDepthBindings AvboitEarlyDepthPass::Declare(org::PassBuilder& builder)
 {
-    builder.ShaderResource(oit::in::Cameras);
-    builder.ConstantBuffer(oit::in::FrameConstants);
+    m_pipelineRevision.Clear();
+    builder.ConstantBuffer(res::Frame);
+    builder.ShaderResource(res::SliceLayout);
+    builder.ShaderResource(res::DepthWarpLUT);
     org::modules::GraphicsPipelineDesc pipeline;
-    pipeline.name = "CLod.AVBOITEarlyDepth.PSO";
+    pipeline.name = "Oit.AvboitEarlyDepth.PSO";
     pipeline.vertex = org::modules::PipelineShaderSource{ L"OitShaders/AVBOITEarlyDepth.hlsl", L"AVBOITEarlyDepthTileVSMain", L"vs_6_6" };
     pipeline.pixel = org::modules::PipelineShaderSource{ L"OitShaders/AVBOITEarlyDepth.hlsl", L"AVBOITEarlyDepthPSMain", L"ps_6_6" };
 
@@ -63,33 +64,32 @@ AVBOITEarlyDepthBindings AVBOITEarlyDepthPass::Declare(org::PassBuilder& builder
         {.kind = rhi::IndirectArgKind::Constant, .u = {.rootConstants = { org::modules::abi::IndirectCommandSignatureRootSignatureIndex, 0, 3 } } },
         {.kind = rhi::IndirectArgKind::Draw }
     };
-    signature.byteStride = sizeof(CLodAVBOITEarlyDepthTileIndirectCommand);
+    signature.byteStride = sizeof(AvboitEarlyDepthTileIndirectCommand);
     signature.layout = org::modules::abi::ModuleLayoutKind::Graphics;
-    signature.name = "CLod.AVBOITEarlyDepth.Signature";
+    signature.name = "Oit.AvboitEarlyDepth.Signature";
 
     return {
-        m_pipelines.DeclarePipeline(pipeline),
+        m_pipelineRevision.Add(m_pipelines.DeclarePipeline(pipeline)),
         m_pipelines.DeclareCommandSignature(signature),
-        builder.ShaderResource(m_configBuffer),
         builder.IndirectArguments(m_tileCommandsBuffer),
         builder.IndirectArguments(m_tileCountBuffer),
         builder.DepthReadWrite(m_earlyDepthTexture)
     };
 }
 
-AVBOITEarlyDepthFrameData AVBOITEarlyDepthPass::Prepare(
-    const AVBOITEarlyDepthBindings& bindings, const org::PassPrepareContext& preparation) const {
-    AVBOITEarlyDepthFrameData data;
+AvboitEarlyDepthFrameData AvboitEarlyDepthPass::Prepare(
+    const AvboitEarlyDepthBindings& bindings, const org::PassPrepareContext& preparation) const {
+    AvboitEarlyDepthFrameData data;
     data.clear = preparation.ClearValue(bindings.depth.Resource());
     const auto& depthDesc = preparation.Describe(bindings.depth);
     data.width = depthDesc.texture.width; data.height = depthDesc.texture.height;
     data.maximumCount = static_cast<uint32_t>(preparation.Describe(bindings.arguments).buffer.sizeBytes
-        / sizeof(CLodAVBOITEarlyDepthTileIndirectCommand));
+        / sizeof(AvboitEarlyDepthTileIndirectCommand));
     return data;
 }
 
-void AVBOITEarlyDepthPass::Record(const AVBOITEarlyDepthBindings& bindings,
-    const AVBOITEarlyDepthFrameData& data, org::PassRecordContext& recording) {
+void AvboitEarlyDepthPass::Record(const AvboitEarlyDepthBindings& bindings,
+    const AvboitEarlyDepthFrameData& data, org::PassRecordContext& recording) {
     auto& commands = recording.Commands();
     rhi::DepthAttachment depth{};
     depth.dsv = recording.View(bindings.depth);
@@ -98,13 +98,14 @@ void AVBOITEarlyDepthPass::Record(const AVBOITEarlyDepthBindings& bindings,
     depth.clear = data.clear;
     rhi::PassBeginInfo pass{};
     pass.depth = &depth; pass.width = data.width; pass.height = data.height;
-    pass.debugName = "CLod AVBOIT early depth";
+    pass.debugName = "Oit AVBOIT early depth";
     commands.BeginPass(pass);
     commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleStrip);
     recording.BindGraphicsPipeline(bindings.pipeline);
     org::modules::record::MiscConstants constants{};
-    constants[CLOD_AVBOIT_VBOIT_EARLY_DEPTH_CONFIG_DESCRIPTOR_INDEX] = recording.Index(bindings.config);
     org::modules::record::PushMiscConstants(recording, constants);
     recording.ExecuteIndirect(bindings.signature, bindings.arguments, 0, data.maximumCount, bindings.count, 0);
     commands.EndPass();
 }
+
+} // namespace oit

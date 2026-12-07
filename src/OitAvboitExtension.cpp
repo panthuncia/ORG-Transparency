@@ -1,30 +1,26 @@
 #include <OIT/OitAvboitExtension.h>
 
 #include <algorithm>
-#include <string>
+#include <array>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 #include <ORGModuleServices/Modules/ModuleHost.h>
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
 
 #include <OIT/OitAnchors.h>
-#include <OIT/OitResourceNames.h>
 #include <OIT/OitAvboitTypes.h>
-#include "AVBOIT/AVBOITAdaptiveFitPass.h"
-#include "AVBOIT/AVBOITAdaptiveFitUpdatePass.h"
-#include "AVBOIT/AVBOITDepthWarpPass.h"
-#include "AVBOIT/AVBOITEarlyDepthBuildPass.h"
+#include <OIT/OitResourceNames.h>
+#include "AVBOIT/AVBOITComputePass.h"
 #include "AVBOIT/AVBOITEarlyDepthPass.h"
-#include "AVBOIT/AVBOITIntegratePass.h"
-#include "AVBOIT/AVBOITOccupancyHistogramPass.h"
-#include "AVBOIT/AVBOITOccupancyRemapPass.h"
-#include "AVBOIT/AVBOITResolvePass.h"
 #include "AVBOIT/AVBOITSetupPass.h"
-#include "AVBOIT/AVBOITSparseClearPass.h"
 #include "Render/MemoryIntrospectionAPI.h"
+#include "Render/PassBuilders.h"
 #include "Render/RenderGraph/RenderGraph.h"
 #include "Resources/Buffers/Buffer.h"
+#include "Resources/GloballyIndexedResource.h"
 #include "Resources/PixelBuffer.h"
 
 namespace {
@@ -60,7 +56,7 @@ constexpr std::string_view kTechniquePath = "Transparency::VBOIT";
 
 DirectX::XMUINT2 GetAVBOITLowResolution(const DirectX::XMUINT2& renderResolution)
 {
-    const uint32_t downsampleFactor = (std::max)(1u, CLodAVBOITDefaultDownsampleFactor);
+    const uint32_t downsampleFactor = (std::max)(1u, oit::AvboitDefaultDownsampleFactor);
     return {
         (std::max)(1u, (renderResolution.x + downsampleFactor - 1u) / downsampleFactor),
         (std::max)(1u, (renderResolution.y + downsampleFactor - 1u) / downsampleFactor)
@@ -88,7 +84,7 @@ org::TextureDescription CreateAVBOITSliceVolumeDescription(const DirectX::XMUINT
 {
     org::TextureDescription desc = CreateAVBOITOccupancyDescription(renderResolution);
     desc.isArray = true;
-    desc.arraySize = CLodAVBOITDefaultSliceCount;
+    desc.arraySize = oit::AvboitDefaultSliceCount;
     return desc;
 }
 
@@ -105,7 +101,7 @@ org::TextureDescription CreateAVBOITChromaticExtinctionDescription(const DirectX
 {
     org::TextureDescription desc = CreateAVBOITSliceVolumeDescription(renderResolution);
     desc.channels = 1;
-    desc.arraySize = CLodAVBOITDefaultSliceCount * 3u;
+    desc.arraySize = oit::AvboitDefaultSliceCount * 3u;
     desc.format = rhi::Format::R32_UInt;
     desc.srvFormat = rhi::Format::R32_UInt;
     desc.uavFormat = rhi::Format::R32_UInt;
@@ -202,6 +198,9 @@ OitAvboitExtension::OitAvboitExtension(OitAvboitOptions options)
     if (!m_pipelines) {
         throw std::logic_error("OitAvboitExtension needs a module host with an IModulePipelineService (OitAvboitOptions::host)");
     }
+    if (!m_options.frameSource) {
+        throw std::logic_error("OitAvboitExtension needs the host's frame (OitAvboitOptions::frameSource)");
+    }
     if (m_options.renderSize) {
         m_renderSize = m_options.renderSize();
     }
@@ -218,142 +217,66 @@ void OitAvboitExtension::InitializeResources()
             m_options.publishDiagnostic(resource);
         }
     };
+    const auto structured = [&](uint32_t count, uint32_t stride, bool allowAlias, const char* name) {
+        auto buffer = CreateAliasedUnmaterializedStructuredBuffer(count, stride, true, false, false, allowAlias);
+        buffer->SetName(std::string(name));
+        publish(buffer);
+        return buffer;
+    };
+    const auto texture = [&](const org::TextureDescription& description, const char* name) {
+        auto pixels = org::PixelBuffer::CreateSharedUnmaterialized(description);
+        pixels->SetName(std::string(name));
+        publish(pixels);
+        return pixels;
+    };
 
-    m_configBuffer = CreateAliasedUnmaterializedStructuredBuffer(
-        1,
-        sizeof(CLodAVBOITConfig),
-        true,
-        false,
-        false,
-        false);
-    m_configBuffer->SetName(std::string("AVBOIT Config Buffer"));
-    publish(m_configBuffer);
+    // Oit::Frame: a constant buffer the setup pass uploads every frame.
+    constexpr uint32_t frameSize = (sizeof(AvboitFrame) + 255u) & ~255u;
+    m_frameBuffer = org::Buffer::CreateShared(rhi::HeapType::DeviceLocal, frameSize, false);
+    org::BufferBase::DescriptorRequirements frameViews{};
+    frameViews.createCBV = true;
+    frameViews.cbvDesc = { .byteOffset = 0, .byteSize = frameSize };
+    m_frameBuffer->SetDescriptorRequirements(frameViews);
+    m_frameBuffer->RefreshDescriptorContents();
+    m_frameBuffer->SetName(std::string("AVBOIT Frame"));
+    publish(m_frameBuffer);
 
-    m_occupancyHistogramBuffer = CreateAliasedUnmaterializedStructuredBuffer(
-        CLodAVBOITDefaultVirtualSliceCount,
-        sizeof(uint32_t),
-        true,
-        false,
-        false,
-        false);
-    m_occupancyHistogramBuffer->SetName(std::string("AVBOIT Occupancy Histogram"));
-    publish(m_occupancyHistogramBuffer);
+    m_sliceLayoutBuffer = structured(1, sizeof(AvboitSliceLayout), false, "AVBOIT Slice Layout");
+    m_occupancyHistogramBuffer = structured(AvboitDefaultVirtualSliceCount, sizeof(uint32_t), false, "AVBOIT Occupancy Histogram");
+    m_depthWarpLUTBuffer = structured(AvboitDepthWarpLUTResolution, sizeof(AvboitDepthWarpLUTEntry), false, "AVBOIT Depth Warp LUT");
+    m_fitStateBuffer = structured(1, sizeof(AvboitFitState), false, "AVBOIT Adaptive Fit State");
+    m_earlyDepthTileCommandsBuffer = structured(1, sizeof(AvboitEarlyDepthTileIndirectCommand), true, "AVBOIT Early Depth Tile Commands");
+    m_earlyDepthTileCountBuffer = structured(1, sizeof(uint32_t), true, "AVBOIT Early Depth Tile Count");
 
-    m_depthWarpLUTBuffer = CreateAliasedUnmaterializedStructuredBuffer(
-        CLodAVBOITDepthWarpLUTResolution,
-        sizeof(CLodAVBOITDepthWarpLUTEntry),
-        true,
-        false,
-        false,
-        false);
-    m_depthWarpLUTBuffer->SetName(std::string("AVBOIT Depth Warp LUT"));
-    publish(m_depthWarpLUTBuffer);
-
-    m_fitStateBuffer = CreateAliasedUnmaterializedStructuredBuffer(
-        1,
-        sizeof(CLodAVBOITFitState),
-        true,
-        false,
-        false,
-        false);
-    m_fitStateBuffer->SetName(std::string("AVBOIT Adaptive Fit State"));
-    publish(m_fitStateBuffer);
-
-    m_earlyDepthTileCommandsBuffer = CreateAliasedUnmaterializedStructuredBuffer(
-        1,
-        sizeof(CLodAVBOITEarlyDepthTileIndirectCommand),
-        true,
-        false,
-        false,
-        true);
-    m_earlyDepthTileCommandsBuffer->SetName(std::string("AVBOIT Early Depth Tile Commands"));
-    publish(m_earlyDepthTileCommandsBuffer);
-
-    m_earlyDepthTileCountBuffer = CreateAliasedUnmaterializedStructuredBuffer(
-        1,
-        sizeof(uint32_t),
-        true,
-        false,
-        false,
-        true);
-    m_earlyDepthTileCountBuffer->SetName(std::string("AVBOIT Early Depth Tile Count"));
-    publish(m_earlyDepthTileCountBuffer);
-
-    m_occupancyTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITOccupancyDescription(m_renderSize));
-    m_occupancyTexture->SetName(std::string("AVBOIT Occupancy"));
-    publish(m_occupancyTexture);
-
-    m_coverageTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITOccupancyDescription(m_renderSize));
-    m_coverageTexture->SetName(std::string("AVBOIT Coverage"));
-    publish(m_coverageTexture);
-
-    m_occupancySliceMaskTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITOccupancySliceMaskDescription(m_renderSize));
-    m_occupancySliceMaskTexture->SetName(std::string("AVBOIT Occupancy Slice Mask"));
-    publish(m_occupancySliceMaskTexture);
-
-    m_extinctionTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITExtinctionDescription(m_renderSize));
-    m_extinctionTexture->SetName(std::string("AVBOIT Extinction"));
-    publish(m_extinctionTexture);
-
-    m_chromaticExtinctionTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITChromaticExtinctionDescription(m_renderSize));
-    m_chromaticExtinctionTexture->SetName(std::string("AVBOIT Chromatic Extinction"));
-    publish(m_chromaticExtinctionTexture);
-
-    m_integratedTransmittanceTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITIntegratedTransmittanceDescription(m_renderSize));
-    m_integratedTransmittanceTexture->SetName(std::string("AVBOIT Integrated Transmittance"));
-    publish(m_integratedTransmittanceTexture);
-
-    m_zeroTransmittanceSliceTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITZeroTransmittanceSliceDescription(m_renderSize));
-    m_zeroTransmittanceSliceTexture->SetName(std::string("AVBOIT Zero Transmittance Slice"));
-    publish(m_zeroTransmittanceSliceTexture);
-
-    m_accumulationTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITAccumulationDescription(m_renderSize));
-    m_accumulationTexture->SetName(std::string("AVBOIT Accumulation"));
-    publish(m_accumulationTexture);
-
-    m_normalizationTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITNormalizationDescription(m_renderSize));
-    m_normalizationTexture->SetName(std::string("AVBOIT Normalization"));
-    publish(m_normalizationTexture);
-
-    m_shadingExtinctionTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITShadingExtinctionDescription(m_renderSize));
-    m_shadingExtinctionTexture->SetName(std::string("AVBOIT Shading Extinction"));
-    publish(m_shadingExtinctionTexture);
-
-    m_earlyDepthTexture = org::PixelBuffer::CreateSharedUnmaterialized(CreateAVBOITEarlyDepthDescription(m_renderSize));
-    m_earlyDepthTexture->SetName(std::string("AVBOIT Early Depth"));
-    publish(m_earlyDepthTexture);
+    m_occupancyTexture = texture(CreateAVBOITOccupancyDescription(m_renderSize), "AVBOIT Occupancy");
+    m_occupancySliceMaskTexture = texture(CreateAVBOITOccupancySliceMaskDescription(m_renderSize), "AVBOIT Occupancy Slice Mask");
+    m_extinctionTexture = texture(CreateAVBOITExtinctionDescription(m_renderSize), "AVBOIT Extinction");
+    m_chromaticExtinctionTexture = texture(CreateAVBOITChromaticExtinctionDescription(m_renderSize), "AVBOIT Chromatic Extinction");
+    m_integratedTransmittanceTexture = texture(CreateAVBOITIntegratedTransmittanceDescription(m_renderSize), "AVBOIT Integrated Transmittance");
+    m_zeroTransmittanceSliceTexture = texture(CreateAVBOITZeroTransmittanceSliceDescription(m_renderSize), "AVBOIT Zero Transmittance Slice");
+    m_accumulationTexture = texture(CreateAVBOITAccumulationDescription(m_renderSize), "AVBOIT Accumulation");
+    m_normalizationTexture = texture(CreateAVBOITNormalizationDescription(m_renderSize), "AVBOIT Normalization");
+    m_shadingExtinctionTexture = texture(CreateAVBOITShadingExtinctionDescription(m_renderSize), "AVBOIT Shading Extinction");
+    m_earlyDepthTexture = texture(CreateAVBOITEarlyDepthDescription(m_renderSize), "AVBOIT Early Depth");
 }
 
 void OitAvboitExtension::TagResourceUsages()
 {
-    auto tagBufferUsage = [](const std::shared_ptr<org::Buffer>& buffer, std::string_view usage) {
-        if (buffer) {
-            org::memory::SetResourceUsageHint(*buffer, std::string(usage));
-        }
+    const auto tag = [](const auto& resource, std::string_view usage) {
+        org::memory::SetResourceUsageHint(*resource, std::string(usage));
     };
-    auto tagTextureUsage = [](const std::shared_ptr<org::PixelBuffer>& texture, std::string_view usage) {
-        if (texture) {
-            org::memory::SetResourceUsageHint(*texture, std::string(usage));
-        }
-    };
-
-    tagBufferUsage(m_configBuffer, "Cluster LOD AVBOIT");
-    tagBufferUsage(m_occupancyHistogramBuffer, "Cluster LOD AVBOIT adaptive histogram");
-    tagBufferUsage(m_depthWarpLUTBuffer, "Cluster LOD AVBOIT depth warp LUT");
-    tagBufferUsage(m_fitStateBuffer, "Cluster LOD AVBOIT adaptive fit state");
-    tagBufferUsage(m_earlyDepthTileCommandsBuffer, "Cluster LOD AVBOIT early depth");
-    tagBufferUsage(m_earlyDepthTileCountBuffer, "Cluster LOD AVBOIT early depth");
-    tagTextureUsage(m_occupancyTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_coverageTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_occupancySliceMaskTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_extinctionTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_chromaticExtinctionTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_integratedTransmittanceTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_zeroTransmittanceSliceTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_accumulationTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_normalizationTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_shadingExtinctionTexture, "Cluster LOD AVBOIT");
-    tagTextureUsage(m_earlyDepthTexture, "Cluster LOD AVBOIT early depth");
+    tag(m_frameBuffer, "Transparency AVBOIT");
+    tag(m_sliceLayoutBuffer, "Transparency AVBOIT adaptive fit state");
+    tag(m_occupancyHistogramBuffer, "Transparency AVBOIT adaptive histogram");
+    tag(m_depthWarpLUTBuffer, "Transparency AVBOIT depth warp LUT");
+    tag(m_fitStateBuffer, "Transparency AVBOIT adaptive fit state");
+    tag(m_earlyDepthTileCommandsBuffer, "Transparency AVBOIT early depth");
+    tag(m_earlyDepthTileCountBuffer, "Transparency AVBOIT early depth");
+    for (const auto& texture : {m_occupancyTexture, m_occupancySliceMaskTexture, m_extinctionTexture, m_chromaticExtinctionTexture,
+        m_integratedTransmittanceTexture, m_zeroTransmittanceSliceTexture, m_accumulationTexture, m_normalizationTexture,
+        m_shadingExtinctionTexture})
+        tag(texture, "Transparency AVBOIT");
+    tag(m_earlyDepthTexture, "Transparency AVBOIT early depth");
 }
 
 void OitAvboitExtension::PrepareForBuild(org::RenderGraph& rg)
@@ -363,34 +286,28 @@ void OitAvboitExtension::PrepareForBuild(org::RenderGraph& rg)
 
 std::shared_ptr<org::Resource> OitAvboitExtension::ProvideResource(org::ResourceIdentifier const& key)
 {
-    if (key == oit::res::Config) return m_configBuffer;
-    if (key == oit::res::OccupancyHistogram) return m_occupancyHistogramBuffer;
-    if (key == oit::res::DepthWarpLUT) return m_depthWarpLUTBuffer;
-    if (key == oit::res::FitState) return m_fitStateBuffer;
-    if (key == oit::res::EarlyDepthTileCommands) return m_earlyDepthTileCommandsBuffer;
-    if (key == oit::res::EarlyDepthTileCount) return m_earlyDepthTileCountBuffer;
-    if (key == oit::res::Occupancy) return m_occupancyTexture;
-    if (key == oit::res::Coverage) return m_coverageTexture;
-    if (key == oit::res::OccupancySliceMask) return m_occupancySliceMaskTexture;
-    if (key == oit::res::Extinction) return m_extinctionTexture;
-    if (key == oit::res::ChromaticExtinction) return m_chromaticExtinctionTexture;
-    if (key == oit::res::IntegratedTransmittance) return m_integratedTransmittanceTexture;
-    if (key == oit::res::ZeroTransmittanceSlice) return m_zeroTransmittanceSliceTexture;
-    if (key == oit::res::Accumulation) return m_accumulationTexture;
-    if (key == oit::res::Normalization) return m_normalizationTexture;
-    if (key == oit::res::ShadingExtinction) return m_shadingExtinctionTexture;
-    if (key == oit::res::EarlyDepth) return m_earlyDepthTexture;
+    if (key == res::Frame) return m_frameBuffer;
+    if (key == res::SliceLayout) return m_sliceLayoutBuffer;
+    if (key == res::DepthWarpLUT) return m_depthWarpLUTBuffer;
+    if (key == res::Occupancy) return m_occupancyTexture;
+    if (key == res::OccupancySliceMask) return m_occupancySliceMaskTexture;
+    if (key == res::Extinction) return m_extinctionTexture;
+    if (key == res::ChromaticExtinction) return m_chromaticExtinctionTexture;
+    if (key == res::IntegratedTransmittance) return m_integratedTransmittanceTexture;
+    if (key == res::ZeroTransmittanceSlice) return m_zeroTransmittanceSliceTexture;
+    if (key == res::Accumulation) return m_accumulationTexture;
+    if (key == res::Normalization) return m_normalizationTexture;
+    if (key == res::ShadingExtinction) return m_shadingExtinctionTexture;
+    if (key == res::EarlyDepth) return m_earlyDepthTexture;
     return nullptr;
 }
 
 std::vector<org::ResourceIdentifier> OitAvboitExtension::GetSupportedKeys()
 {
     return {
-        oit::res::Config, oit::res::OccupancyHistogram, oit::res::DepthWarpLUT, oit::res::FitState,
-        oit::res::EarlyDepthTileCommands, oit::res::EarlyDepthTileCount, oit::res::Occupancy, oit::res::Coverage,
-        oit::res::OccupancySliceMask, oit::res::Extinction, oit::res::ChromaticExtinction, oit::res::IntegratedTransmittance,
-        oit::res::ZeroTransmittanceSlice, oit::res::Accumulation, oit::res::Normalization, oit::res::ShadingExtinction,
-        oit::res::EarlyDepth,
+        res::Frame, res::SliceLayout, res::DepthWarpLUT, res::Occupancy, res::OccupancySliceMask, res::Extinction,
+        res::ChromaticExtinction, res::IntegratedTransmittance, res::ZeroTransmittanceSlice, res::Accumulation,
+        res::Normalization, res::ShadingExtinction, res::EarlyDepth,
     };
 }
 
@@ -400,115 +317,156 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
         return;
     }
     const size_t firstPass = outPasses.size();
+    const org::UavView fullUav{static_cast<uint32_t>(org::UAVViewType::Texture2DArrayFull)};
+
+    // The module's internal buffers, declared by pointer and named for the shaders.
+    const auto internal = [](org::PassBuilder& builder, std::string_view name, const std::shared_ptr<org::Buffer>& buffer, bool write) {
+        builder.NameUse(org::ResourceIdentifier{name}, write ? builder.UnorderedAccess(buffer) : builder.ShaderResource(buffer));
+    };
+    // What every pass that reads the slice layout declares with it.
+    const auto layout = [](org::PassBuilder& builder) {
+        builder.ConstantBuffer(res::Frame);
+        builder.ShaderResource(res::SliceLayout);
+    };
+    const auto compute = [&](std::string_view passName, const wchar_t* shader, const wchar_t* entryPoint, const char* pipelineName,
+        std::function<std::optional<org::DeclaredViewToken>(org::PassBuilder&)> declare, org::ExternalInsertPoint at,
+        uint32_t fixedGroupsX = 1u, std::function<void(const AvboitComputeDesc::Upload&)> update = {}) {
+        AvboitComputeDesc desc;
+        desc.shader = shader;
+        desc.entryPoint = entryPoint;
+        desc.pipelineName = pipelineName;
+        desc.declare = std::move(declare);
+        desc.fixedGroupsX = fixedGroupsX;
+        desc.update = std::move(update);
+        auto passDesc = org::ExternalPassDesc::Compute(std::string(passName), std::make_shared<AvboitComputePass>(*m_pipelines, std::move(desc)));
+        passDesc.At(std::move(at));
+        outPasses.push_back(std::move(passDesc));
+    };
+    const auto after = [](std::string_view passName) { return org::ExternalInsertPoint::After(std::string(passName)); };
 
     outPasses.push_back(org::ExternalPassDesc::Render(
         std::string(kSetupPassName),
-        std::make_shared<AVBOITSetupPass>(
-            m_options.primaryViewDepthRange,
-            m_configBuffer,
+        std::make_shared<AvboitSetupPass>(
+            m_options.frameSource,
+            m_frameBuffer,
             m_fitStateBuffer,
-            m_depthWarpLUTBuffer,
-            m_occupancyTexture,
-            m_coverageTexture,
-            m_occupancySliceMaskTexture,
-            m_extinctionTexture,
-            m_chromaticExtinctionTexture,
-            m_integratedTransmittanceTexture,
-            m_zeroTransmittanceSliceTexture,
-            m_accumulationTexture,
-            m_normalizationTexture,
-            m_shadingExtinctionTexture)));
+            AvboitSetupPass::Targets{
+                m_occupancyTexture, m_occupancySliceMaskTexture, m_integratedTransmittanceTexture, m_zeroTransmittanceSliceTexture,
+                m_accumulationTexture, m_normalizationTexture, m_shadingExtinctionTexture},
+            m_renderSize.x,
+            m_renderSize.y)));
 
-    auto adaptiveFitPassDesc = org::ExternalPassDesc::Compute(
-        std::string(kAdaptiveFitPassName),
-        std::make_shared<AVBOITAdaptiveFitPass>(*m_pipelines, m_configBuffer, m_fitStateBuffer));
-    adaptiveFitPassDesc.At(org::ExternalInsertPoint::After(std::string(kSetupPassName)));
-    outPasses.push_back(std::move(adaptiveFitPassDesc));
+    compute(kAdaptiveFitPassName, L"OitShaders/AVBOITAdaptiveFit.hlsl", L"AvboitAdaptiveFitCS", "Oit.AvboitAdaptiveFit.PSO",
+        [this, internal](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            builder.ConstantBuffer(res::Frame);
+            internal(builder, res::internal::FitState, m_fitStateBuffer, false);
+            builder.UnorderedAccess(res::SliceLayout);
+            return std::nullopt;
+        }, after(kSetupPassName));
 
     // The provider's occupancy raster: between the adaptive fit and the histogram.
 
-    outPasses.push_back(org::ExternalPassDesc::Compute(
-        std::string(kOccupancyHistogramPassName),
-        std::make_shared<AVBOITOccupancyHistogramPass>(
-            *m_pipelines,
-            m_configBuffer, m_occupancyTexture, m_occupancySliceMaskTexture, m_occupancyHistogramBuffer)));
+    compute(kOccupancyHistogramPassName, L"OitShaders/AVBOITOccupancyHistogram.hlsl", L"AvboitOccupancyHistogramCS",
+        "Oit.AvboitOccupancyHistogram.PSO",
+        [this, internal, layout](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            const auto size = builder.UnorderedAccess(res::Occupancy).View();
+            builder.UnorderedAccess(res::OccupancySliceMask);
+            internal(builder, res::internal::OccupancyHistogram, m_occupancyHistogramBuffer, true);
+            return size;
+        }, {}, 1u, [histogram = m_occupancyHistogramBuffer](const AvboitComputeDesc::Upload& upload) {
+            const std::array<uint32_t, AvboitDefaultVirtualSliceCount> zeroHistogram{};
+            upload(zeroHistogram.data(), sizeof(zeroHistogram), org::runtime::UploadTarget::FromShared(histogram));
+        });
 
-    auto adaptiveFitUpdatePassDesc = org::ExternalPassDesc::Compute(
-        std::string(kAdaptiveFitUpdatePassName),
-        std::make_shared<AVBOITAdaptiveFitUpdatePass>(*m_pipelines, m_configBuffer, m_occupancyHistogramBuffer, m_fitStateBuffer));
-    adaptiveFitUpdatePassDesc.At(org::ExternalInsertPoint::After(std::string(kOccupancyHistogramPassName)));
-    outPasses.push_back(std::move(adaptiveFitUpdatePassDesc));
+    compute(kAdaptiveFitUpdatePassName, L"OitShaders/AVBOITAdaptiveFit.hlsl", L"AvboitAdaptiveFitUpdateCS",
+        "Oit.AvboitAdaptiveFitUpdate.PSO",
+        [this, internal, layout](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            internal(builder, res::internal::OccupancyHistogram, m_occupancyHistogramBuffer, false);
+            internal(builder, res::internal::FitState, m_fitStateBuffer, true);
+            return std::nullopt;
+        }, after(kOccupancyHistogramPassName));
 
-    auto depthWarpPassDesc = org::ExternalPassDesc::Compute(
-        std::string(kDepthWarpPassName),
-        std::make_shared<AVBOITDepthWarpPass>(*m_pipelines, m_configBuffer, m_occupancyHistogramBuffer, m_depthWarpLUTBuffer));
-    depthWarpPassDesc.At(org::ExternalInsertPoint::After(std::string(kAdaptiveFitUpdatePassName)));
-    outPasses.push_back(std::move(depthWarpPassDesc));
+    compute(kDepthWarpPassName, L"OitShaders/AVBOITDepthWarp.hlsl", L"AvboitDepthWarpCS", "Oit.AvboitDepthWarp.PSO",
+        [this, internal, layout](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            internal(builder, res::internal::OccupancyHistogram, m_occupancyHistogramBuffer, false);
+            builder.UnorderedAccess(res::DepthWarpLUT);
+            return std::nullopt;
+        }, after(kAdaptiveFitUpdatePassName), (AvboitDepthWarpLUTResolution + 63u) / 64u);
 
-    auto occupancyRemapPassDesc = org::ExternalPassDesc::Compute(
-        std::string(kOccupancyRemapPassName),
-        std::make_shared<AVBOITOccupancyRemapPass>(
-            *m_pipelines,
-            m_configBuffer, m_occupancyTexture, m_occupancySliceMaskTexture, m_depthWarpLUTBuffer));
-    occupancyRemapPassDesc.At(org::ExternalInsertPoint::After(std::string(kDepthWarpPassName)));
-    outPasses.push_back(std::move(occupancyRemapPassDesc));
+    compute(kOccupancyRemapPassName, L"OitShaders/AVBOITOccupancyRemap.hlsl", L"AvboitOccupancyRemapCS",
+        "Oit.AvboitOccupancyRemap.PSO",
+        [layout](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            builder.ShaderResource(res::DepthWarpLUT);
+            const auto size = builder.UnorderedAccess(res::Occupancy).View();
+            builder.UnorderedAccess(res::OccupancySliceMask);
+            return size;
+        }, after(kDepthWarpPassName));
 
-    auto sparseClearPassDesc = org::ExternalPassDesc::Compute(
-        std::string(kSparseClearPassName),
-        std::make_shared<AVBOITSparseClearPass>(
-            *m_pipelines,
-            m_configBuffer,
-            m_occupancyTexture,
-            m_occupancySliceMaskTexture,
-            m_extinctionTexture,
-            m_chromaticExtinctionTexture,
-            m_zeroTransmittanceSliceTexture));
-    sparseClearPassDesc.At(org::ExternalInsertPoint::After(std::string(kOccupancyRemapPassName)));
-    outPasses.push_back(std::move(sparseClearPassDesc));
+    compute(kSparseClearPassName, L"OitShaders/AVBOITSparseClear.hlsl", L"AvboitSparseClearCS", "Oit.AvboitSparseClear.PSO",
+        [layout, fullUav](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            const auto size = builder.UnorderedAccess(res::Occupancy).View();
+            builder.UnorderedAccess(res::OccupancySliceMask);
+            builder.UnorderedAccess(res::Extinction, fullUav);
+            builder.UnorderedAccess(res::ChromaticExtinction, fullUav);
+            builder.UnorderedAccess(res::ZeroTransmittanceSlice);
+            return size;
+        }, after(kOccupancyRemapPassName));
 
     // The provider's capture raster: between the sparse clear and the integration.
 
-    auto integratePassDesc = org::ExternalPassDesc::Compute(
-        std::string(kIntegratePassName),
-        std::make_shared<AVBOITIntegratePass>(
-            *m_pipelines,
-            m_configBuffer,
-            m_fitStateBuffer,
-            m_occupancyTexture,
-            m_coverageTexture,
-            m_occupancySliceMaskTexture,
-            m_extinctionTexture,
-            m_chromaticExtinctionTexture,
-            m_integratedTransmittanceTexture,
-            m_zeroTransmittanceSliceTexture));
-    integratePassDesc.At(m_options.tailInsertPoint);
-    outPasses.push_back(std::move(integratePassDesc));
+    compute(kIntegratePassName, L"OitShaders/AVBOITIntegrate.hlsl", L"AvboitIntegrateCS", "Oit.AvboitIntegrate.PSO",
+        [this, internal, layout, fullUav](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            internal(builder, res::internal::FitState, m_fitStateBuffer, false);
+            const auto size = builder.UnorderedAccess(res::Occupancy).View();
+            builder.UnorderedAccess(res::OccupancySliceMask);
+            builder.UnorderedAccess(res::Extinction, fullUav);
+            builder.UnorderedAccess(res::ChromaticExtinction, fullUav);
+            builder.UnorderedAccess(res::IntegratedTransmittance, fullUav);
+            builder.UnorderedAccess(res::ZeroTransmittanceSlice);
+            builder.UnorderedAccess(in::DebugTarget);
+            return size;
+        }, m_options.tailInsertPoint);
 
-    auto earlyDepthBuildPassDesc = org::ExternalPassDesc::Compute(
-        std::string(kEarlyDepthBuildPassName),
-        std::make_shared<AVBOITEarlyDepthBuildPass>(
-            *m_pipelines,
-            m_configBuffer, m_zeroTransmittanceSliceTexture, m_earlyDepthTileCommandsBuffer, m_earlyDepthTileCountBuffer));
-    earlyDepthBuildPassDesc.At(AlsoAfter(m_options.tailInsertPoint, kIntegratePassName));
-    outPasses.push_back(std::move(earlyDepthBuildPassDesc));
+    compute(kEarlyDepthBuildPassName, L"OitShaders/AVBOITEarlyDepthBuild.hlsl", L"AvboitEarlyDepthBuildCS",
+        "Oit.AvboitEarlyDepthBuild.PSO",
+        [this, internal, layout](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            layout(builder);
+            const auto size = builder.ShaderResource(res::ZeroTransmittanceSlice).View();
+            internal(builder, res::internal::EarlyDepthTileCommands, m_earlyDepthTileCommandsBuffer, true);
+            internal(builder, res::internal::EarlyDepthTileCount, m_earlyDepthTileCountBuffer, true);
+            return size;
+        }, AlsoAfter(m_options.tailInsertPoint, kIntegratePassName), 1u,
+        [commands = m_earlyDepthTileCommandsBuffer, count = m_earlyDepthTileCountBuffer, zeroSlice = m_zeroTransmittanceSliceTexture](const AvboitComputeDesc::Upload& upload) {
+            const uint32_t tileCapacity = zeroSlice->GetWidth() * zeroSlice->GetHeight();
+            if (commands->GetSize() < static_cast<size_t>(tileCapacity) * sizeof(AvboitEarlyDepthTileIndirectCommand)) {
+                commands->ResizeStructured(tileCapacity);
+            }
+            const uint32_t zeroCount = 0u;
+            upload(&zeroCount, sizeof(uint32_t), org::runtime::UploadTarget::FromShared(count));
+        });
 
     auto earlyDepthPassDesc = org::ExternalPassDesc::Render(
         std::string(kEarlyDepthPassName),
-        std::make_shared<AVBOITEarlyDepthPass>(
-            *m_pipelines,
-            m_configBuffer, m_earlyDepthTileCommandsBuffer, m_earlyDepthTileCountBuffer, m_earlyDepthTexture));
+        std::make_shared<AvboitEarlyDepthPass>(*m_pipelines, m_earlyDepthTileCommandsBuffer, m_earlyDepthTileCountBuffer, m_earlyDepthTexture));
     earlyDepthPassDesc.At(AlsoAfter(m_options.tailInsertPoint, kEarlyDepthBuildPassName));
     outPasses.push_back(std::move(earlyDepthPassDesc));
 
     // The provider's shading raster: between the early depth and the resolve.
 
-    auto resolvePassDesc = org::ExternalPassDesc::Compute(
-        std::string(kResolvePassName),
-        std::make_shared<AVBOITResolvePass>(
-            *m_pipelines,
-            m_configBuffer, m_accumulationTexture, m_normalizationTexture, m_shadingExtinctionTexture));
-    resolvePassDesc.At(m_options.compositeInsertPoint);
-    outPasses.push_back(std::move(resolvePassDesc));
+    compute(kResolvePassName, L"OitShaders/AVBOITResolve.hlsl", L"AvboitResolveCS", "Oit.AvboitResolve.PSO",
+        [](org::PassBuilder& builder) -> std::optional<org::DeclaredViewToken> {
+            builder.UnorderedAccess(in::HDRColor);
+            const auto size = builder.ShaderResource(res::Accumulation).View();
+            builder.ShaderResource(res::Normalization);
+            builder.ShaderResource(res::ShadingExtinction);
+            return size;
+        }, m_options.compositeInsertPoint);
 
     for (size_t passIndex = firstPass; passIndex < outPasses.size(); ++passIndex) {
         outPasses[passIndex].Technique(std::string(kTechniquePath));

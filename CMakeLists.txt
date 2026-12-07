@@ -4,16 +4,17 @@
 # Targets:
 #   ORGTransparency::Contract   (INTERFACE) what a geometry provider draws its transparent fragments through (include/OIT/):
 #                               the phases its raster passes go between (OitAnchors.h), the resources it declares by name and
-#                               the host resources the module imports (OitResourceNames.h), the shader interface ids
-#                               (OitShaderInterfaces.h) and the AVBOIT GPU layouts (OitAvboitTypes.h). Standard library only.
+#                               the host resources the module imports (OitResourceNames.h), the debug views
+#                               (OitDebugViews.h) and the AVBOIT GPU layouts (OitAvboitTypes.h). Standard library only.
 #   ORGTransparency::Avboit     the AVBOIT extension (OIT/OitAvboitExtension.h): its resources, and the screen-space passes
-#                               around a provider's transparent raster (src/AVBOIT).
+#                               around a provider's transparent raster (src/AVBOIT); what a provider's raster pass declares per
+#                               phase (OIT/OitPhase.h), and the frame the host gives it (OIT/OitFrameSource.h).
 #   ORGTransparency::Samples    a sample provider that is not CLod (OIT/Samples/OitSampleSpheres.h).
 #
 # The module names nothing of a host or a geometry provider (OitModuleBoundaryAudit): its C++ includes OpenRenderGraph,
-# ORGModuleServices and its own headers; its shaders include each other and the host's interfaces (host/oit_view.hlsli,
-# host/oit_shading.hlsli). What it asks of the host at run time comes through its options: a module host (pipelines), the
-# render size, the primary view's depth range, and where its phases go in the host's frame.
+# ORGModuleServices and its own headers; its shaders include each other, the module ABI (ORGModuleServices/) and the host's
+# debug-write interface (host/oit_debug.hlsli). What it asks of the host at run time comes through its options: a module host
+# (pipelines), the frame (camera and debug view), the render size, and where its phases go in the host's frame.
 cmake_minimum_required(VERSION 3.21)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -38,48 +39,28 @@ target_sources(ORGTransparencyContract INTERFACE
     FILES
         "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitAnchors.h"
         "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitAvboitTypes.h"
-        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitResourceNames.h"
-        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitShaderInterfaces.h")
+        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitDebugViews.h"
+        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitResourceNames.h")
 target_include_directories(ORGTransparencyContract INTERFACE "${CMAKE_CURRENT_LIST_DIR}/include")
 target_compile_features(ORGTransparencyContract INTERFACE cxx_std_17)
 
-# The pass constant headers, shared by the passes (C++, through OIT/OitRootConstants.h) and the shaders.
+# The pass constant header (the early depth's indirect constants), shared by the passes (C++, through OIT/OitRootConstants.h) and the shaders.
 set(OIT_SHADER_ROOT_CONSTANT_HEADERS
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitAdaptiveFitRootConstants.h"
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitDepthWarpRootConstants.h"
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitEarlyDepthBuildRootConstants.h"
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitEarlyDepthRootConstants.h"
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitIntegrateRootConstants.h"
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitOccupancyHistogramRootConstants.h"
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitResolveRootConstants.h")
+    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitEarlyDepthRootConstants.h")
 
 add_library(OitAvboit STATIC
     include/OIT/OitAvboitExtension.h
+    include/OIT/OitFrameSource.h
+    include/OIT/OitPhase.h
     include/OIT/OitRootConstants.h
     ${OIT_SHADER_ROOT_CONSTANT_HEADERS}
     src/OitAvboitExtension.cpp
-    src/AVBOIT/AVBOITAdaptiveFitPass.cpp
-    src/AVBOIT/AVBOITAdaptiveFitPass.h
-    src/AVBOIT/AVBOITAdaptiveFitUpdatePass.cpp
-    src/AVBOIT/AVBOITAdaptiveFitUpdatePass.h
-    src/AVBOIT/AVBOITDepthWarpPass.cpp
-    src/AVBOIT/AVBOITDepthWarpPass.h
-    src/AVBOIT/AVBOITEarlyDepthBuildPass.cpp
-    src/AVBOIT/AVBOITEarlyDepthBuildPass.h
+    src/AVBOIT/AVBOITComputePass.cpp
+    src/AVBOIT/AVBOITComputePass.h
     src/AVBOIT/AVBOITEarlyDepthPass.cpp
     src/AVBOIT/AVBOITEarlyDepthPass.h
-    src/AVBOIT/AVBOITIntegratePass.cpp
-    src/AVBOIT/AVBOITIntegratePass.h
-    src/AVBOIT/AVBOITOccupancyHistogramPass.cpp
-    src/AVBOIT/AVBOITOccupancyHistogramPass.h
-    src/AVBOIT/AVBOITOccupancyRemapPass.cpp
-    src/AVBOIT/AVBOITOccupancyRemapPass.h
-    src/AVBOIT/AVBOITResolvePass.cpp
-    src/AVBOIT/AVBOITResolvePass.h
     src/AVBOIT/AVBOITSetupPass.cpp
-    src/AVBOIT/AVBOITSetupPass.h
-    src/AVBOIT/AVBOITSparseClearPass.cpp
-    src/AVBOIT/AVBOITSparseClearPass.h)
+    src/AVBOIT/AVBOITSetupPass.h)
 add_library(ORGTransparency::Avboit ALIAS OitAvboit)
 set_target_properties(OitAvboit PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_include_directories(OitAvboit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include" PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -104,8 +85,8 @@ endif()
 # "OitShaders/" include prefix; every include between them is spelled through it:
 #   <dir>/                      the AVBOIT screen-space shaders (shaders/*.hlsl; pipelines name them OitShaders/<file>)
 #   <dir>/include/              the provider-facing shaders: the AVBOIT types, the helpers that read the module's resources
-#                               through the host's view interface, and oit.fragment.v1 (oitFragment.hlsli)
-#   <dir>/OIT/RootConstants/    the pass constant headers (include/OIT/RootConstants)
+#                               by name, and oit.fragment.v2 (oitFragment.hlsli)
+#   <dir>/OIT/RootConstants/    the pass constant header (include/OIT/RootConstants)
 #   <dir>/samples/              the sample provider's shader, <dir>/OIT/Samples/ its constant header
 set(OIT_SHADER_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/AVBOITAdaptiveFit.hlsl"

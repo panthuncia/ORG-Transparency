@@ -1,11 +1,8 @@
-#include "host/oit_view.hlsli"
-#include "OitShaders/include/avboitTypes.hlsli"
 #include "OitShaders/include/avboitCommon.hlsli"
-#include "OitShaders/OIT/RootConstants/avboitResolveRootConstants.h"
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void CLodAVBOITResolveCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+void AvboitResolveCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     RWTexture2D<float4> hdrTarget = ResourceDescriptorHeap[ResourceDescriptorIndex(OitIn::HDRColor)];
     uint width, height;
@@ -15,12 +12,9 @@ void CLodAVBOITResolveCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    StructuredBuffer<CLodAVBOITConfig> configBuffer =
-        ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_RESOLVE_CONFIG_DESCRIPTOR_INDEX];
-    Texture2D<float4> accumulationTexture = ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_RESOLVE_ACCUMULATION_DESCRIPTOR_INDEX];
-    Texture2D<float4> normalizationTexture = ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_RESOLVE_NORMALIZATION_DESCRIPTOR_INDEX];
-    Texture2D<float4> shadingExtinctionTexture = ResourceDescriptorHeap[CLOD_AVBOIT_VBOIT_RESOLVE_SHADING_EXTINCTION_DESCRIPTOR_INDEX];
-    const CLodAVBOITConfig config = configBuffer[0];
+    Texture2D<float4> accumulationTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Accumulation)];
+    Texture2D<float4> normalizationTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::Normalization)];
+    Texture2D<float4> shadingExtinctionTexture = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::ShadingExtinction)];
 
     const uint2 pixel = dispatchThreadId.xy;
     const float4 accumulated = accumulationTexture[pixel];

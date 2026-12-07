@@ -2,7 +2,6 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,32 +9,25 @@
 
 #include "Interfaces/IResourceProvider.h"
 #include "Render/RenderGraph/RenderGraphExtension.h"
+#include <OIT/OitFrameSource.h>
 
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
 namespace org { class RenderGraph; }
 namespace org { class Resource; }
-namespace org { struct IHostExecutionData; }
 namespace org::modules { class IModuleHost; }
 namespace org::modules { class IModulePipelineService; }
 
 namespace oit {
-
-// A view's depth range in view space: its near and far plane distances.
-struct ViewDepthRange {
-    float nearDepth = 0.0f;
-    float farDepth = 0.0f;
-};
 
 // What the host gives the transparency module's AVBOIT extension.
 struct OitAvboitOptions {
     // Required. The host's module services: the passes declare their pipelines and command signature through its
     // IModulePipelineService (required).
     org::modules::IModuleHost* host = nullptr;
-    // The primary view's depth range for a pass's host data (an update context's hostData), which the adaptive depth slices
-    // span. None, or no function, keeps the last range.
-    std::function<std::optional<ViewDepthRange>(const org::IHostExecutionData*)> primaryViewDepthRange;
-    // The render size the graph is built for. Read once, when the extension is made.
+    // Required. The host's frame, read once per frame: the primary camera and the active debug view (OitFrameSource.h).
+    std::shared_ptr<const IFrameSource> frameSource;
+    // The render size the graph is built for. Read once, when the extension is made: a new size makes a new graph.
     std::function<DirectX::XMUINT2()> renderSize;
     // Whether this build composites transparency through AVBOIT (gathered each build; false emits no passes).
     std::function<bool()> enabled;
@@ -48,12 +40,13 @@ struct OitAvboitOptions {
     std::function<void(const std::shared_ptr<org::Resource>&)> publishDiagnostic;
 };
 
-// The transparency module's AVBOIT extension ("Oit"): the AVBOIT resources, which it provides
-// to the graph by oit::res names (OitResourceNames.h), and the screen-space passes around a geometry provider's transparent
-// raster: setup and adaptive fit, then (after the provider's occupancy raster) the occupancy histogram, fit update, depth warp,
-// occupancy remap and sparse clear, then (after the provider's capture raster) transmittance integration and the early depth,
-// then (after the provider's shading raster) the resolve into the host's colour. The phases a provider places its raster
-// passes in are OitAnchors.h's. The host makes a new instance for every graph build.
+// The transparency module's AVBOIT extension ("Oit"): the AVBOIT resources, of which it provides the frame, the slice layout,
+// the depth warp and the phase textures to the graph by oit::res names (OitResourceNames.h), and the screen-space passes around
+// a geometry provider's transparent raster: setup and adaptive fit, then (after the provider's occupancy raster) the occupancy
+// histogram, fit update, depth warp, occupancy remap and sparse clear, then (after the provider's capture raster)
+// transmittance integration and the early depth, then (after the provider's shading raster) the resolve into the host's
+// colour. The phases a provider places its raster passes in are OitAnchors.h's, and it declares their resources with
+// oit::DeclarePhase (OitPhase.h). The host makes a new instance for every graph build.
 class OitAvboitExtension final : public org::IRenderGraphExtension, public org::IResourceProvider {
 public:
     explicit OitAvboitExtension(OitAvboitOptions options);
@@ -72,14 +65,15 @@ private:
     org::modules::IModulePipelineService* m_pipelines = nullptr;
     DirectX::XMUINT2 m_renderSize{ 1u, 1u };
 
-    std::shared_ptr<org::Buffer> m_configBuffer;
-    std::shared_ptr<org::Buffer> m_occupancyHistogramBuffer;
+    std::shared_ptr<org::Buffer> m_frameBuffer;
+    std::shared_ptr<org::Buffer> m_sliceLayoutBuffer;
     std::shared_ptr<org::Buffer> m_depthWarpLUTBuffer;
+    // The module's own: read by name inside its passes (PassBuilder::NameUse), not provided to the graph.
+    std::shared_ptr<org::Buffer> m_occupancyHistogramBuffer;
     std::shared_ptr<org::Buffer> m_fitStateBuffer;
     std::shared_ptr<org::Buffer> m_earlyDepthTileCommandsBuffer;
     std::shared_ptr<org::Buffer> m_earlyDepthTileCountBuffer;
     std::shared_ptr<org::PixelBuffer> m_occupancyTexture;
-    std::shared_ptr<org::PixelBuffer> m_coverageTexture;
     std::shared_ptr<org::PixelBuffer> m_occupancySliceMaskTexture;
     std::shared_ptr<org::PixelBuffer> m_extinctionTexture;
     std::shared_ptr<org::PixelBuffer> m_chromaticExtinctionTexture;

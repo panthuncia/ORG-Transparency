@@ -5,25 +5,34 @@ the transparent raster of any geometry provider.
 
 - `ORGTransparency::Contract` (header-only, `include/OIT/`): what a geometry provider draws its transparent fragments through.
   - the phases its raster passes go between (`OitAnchors.h`);
-  - the module's resources it declares by name, and the host resources the module imports (`OitResourceNames.h`);
-  - the shader interface ids (`OitShaderInterfaces.h`);
+  - the module's resources by name, and the host resources the module imports (`OitResourceNames.h`);
+  - the debug views (`OitDebugViews.h`);
   - the AVBOIT GPU layouts (`OitAvboitTypes.h`).
 - `ORGTransparency::Avboit`: the AVBOIT graph extension (`OIT/OitAvboitExtension.h`). It owns the module's resources and
-  provides them by name. It emits the screen-space passes around the provider's three phases: setup and adaptive fit,
-  occupancy histogram and depth warp, transmittance integration and early depth, and the resolve into the host's colour.
+  provides 13 of them by name: `Oit::Frame`, `Oit::SliceLayout`, `Oit::DepthWarpLUT` and the phase textures. Its internal
+  buffers (the occupancy histogram, the fit state, the early depth's tile list) stay its own. It emits the screen-space passes
+  around the provider's three phases: setup and adaptive fit, occupancy histogram and depth warp, transmittance integration and
+  early depth, and the resolve into the host's colour. With it come two headers for providers and hosts:
+  - `OitPhase.h`: `oit::DeclarePhase(builder, oit::Phase)`, what a provider's raster pass declares to draw in a phase;
+  - `OitFrameSource.h`: `oit::IFrameSource`, the frame the host posts (the primary camera and the active debug view).
 - `ORGTransparency::Samples`: a provider that is not CLod (`OIT/Samples/OitSampleSpheres.h`), a ring of ray-traced glass
   spheres drawn only through the contract.
 
 The host gives the extension, through `OitAvboitOptions`:
 
 - a module host whose `IModulePipelineService` the passes declare their pipelines through;
-- the render size;
+- its frame source;
+- the render size, read once per extension instance;
 - whether a build composites through AVBOIT;
-- the primary view's depth range;
 - the insert points of its tail and composite;
 - optionally, a callback for its diagnostics.
 
-The host binds the imported resources (`oit::in`) to its own with `org::ModuleBindings`.
+The host binds the imported resources (`oit::in`: its HDR colour, its debug target and, for providers that want it, its linear
+depth) to its own with `org::ModuleBindings`.
+
+The module knows nothing of the application's materials or lighting. A provider shades its fragments however it likes and
+hands the module plain values: linear depth, opacity, transmission tint and radiance. CLod asks its host for these through its
+own `clod.material.shade.v1`.
 
 ## Shaders
 
@@ -33,14 +42,17 @@ registers as the `OitShaders/` include prefix:
 | Staged at | Contents |
 |---|---|
 | `<dir>/` | the screen-space shaders, which pipelines name `OitShaders/<file>` |
-| `<dir>/include/` | the provider-facing shaders: the AVBOIT types and helpers, and oit.fragment.v1 (`oitFragment.hlsli`) |
-| `<dir>/OIT/RootConstants/` | the constant headers the passes share with the shaders |
+| `<dir>/include/` | the provider-facing shaders: the AVBOIT types and helpers, and oit.fragment.v2 (`oitFragment.hlsli`) |
+| `<dir>/OIT/RootConstants/` | the early depth's constant header, which its pass shares with its shader |
 | `<dir>/samples/` | the sample provider's shader |
 
-The shaders read the host through two interfaces it implements:
+Every shader reads the module's resources by name (the module ABI, `ORGModuleServices/Modules/orgModuleAbi.hlsli`), so no
+pass passes a descriptor index. oit.fragment.v2 is what a provider's fragments call in each phase: `OitWriteOccupancy`,
+`OitCaptureExtinction`, `OitShadeTransmittance`, `OitShadeOutputs`, plus `OitRenderSize`, `OitLowResolutionSize` and
+`OitPrimaryCamera` for a provider without a camera of its own.
 
-- `host/oit_view.hlsli`: the frame and the cameras;
-- `host/oit_shading.hlsli`: the shading of a transparent point and the debug output.
+The host implements one HLSL interface: `host/oit_debug.hlsli` (oit.debug.v1), `OitHostWriteDebugValue(uint2 pixel, float
+value)`, through which the integration writes the active AVBOIT debug view.
 
 `OitModuleBoundaryAudit` (ctest) fails if any file here includes a host's or a provider's header, or names a host resource.
 

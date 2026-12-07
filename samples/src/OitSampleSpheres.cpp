@@ -13,17 +13,17 @@
 #include "Render/RenderGraph/RenderGraph.h"
 #include "RenderPasses/Base/TypedRenderGraphPass.h"
 #include <OIT/OitAnchors.h>
+#include <OIT/OitPhase.h>
 #include <OIT/OitResourceNames.h>
 #include <OIT/OitRootConstants.h>
 #include <OIT/Samples/oitSampleSpheresRootConstants.h>
 
 namespace {
 
-    enum class OitSamplePhase : uint8_t { Occupancy, Capture, Shade };
+    using OitSamplePhase = oit::Phase;
 
     struct OitSampleSpheresBindings {
         org::modules::ModulePipeline pipeline;
-        org::DeclaredViewToken config;
         org::DeclaredViewToken size; // the target whose size is the raster's: occupancy (low resolution) or accumulation
         std::array<org::DeclaredViewToken, 3> colors{};
         bool shade = false;
@@ -43,9 +43,11 @@ namespace {
 
         OitSampleSpheresBindings Declare(org::PassBuilder& builder) {
             OitSampleSpheresBindings bindings;
-            builder.ShaderResource(oit::in::Cameras, oit::in::LinearDepth);
-            builder.ConstantBuffer(oit::in::FrameConstants);
-            bindings.config = builder.ShaderResource(oit::res::Config);
+            builder.ShaderResource(oit::in::LinearDepth);
+
+            const oit::PhaseDeclaration declared = oit::DeclarePhase(builder, m_phase);
+            bindings.size = declared.size;
+            bindings.colors = declared.colors;
 
             org::modules::GraphicsPipelineDesc pipeline;
             pipeline.vertex = org::modules::PipelineShaderSource{ L"OitShaders/samples/oitSampleSpheres.hlsl", L"OitSampleSpheresVSMain", L"vs_6_6" };
@@ -67,25 +69,16 @@ namespace {
             case OitSamplePhase::Occupancy:
                 pipeline.name = "OitSample.Spheres.Occupancy.PSO";
                 pipeline.pixel = org::modules::PipelineShaderSource{ L"OitShaders/samples/oitSampleSpheres.hlsl", L"OitSampleSpheresOccupancyPSMain", L"ps_6_6" };
-                bindings.size = builder.UnorderedAccess(oit::res::Occupancy);
-                builder.UnorderedAccess(oit::res::OccupancySliceMask);
                 blend.numAttachments = 0;
                 break;
             case OitSamplePhase::Capture:
-                // The same access as CLod's capture raster (occupancy too), so the two providers share one state.
                 pipeline.name = "OitSample.Spheres.Capture.PSO";
                 pipeline.pixel = org::modules::PipelineShaderSource{ L"OitShaders/samples/oitSampleSpheres.hlsl", L"OitSampleSpheresCapturePSMain", L"ps_6_6" };
-                bindings.size = builder.UnorderedAccess(oit::res::Occupancy);
-                builder.UnorderedAccess(oit::res::Extinction, oit::res::ChromaticExtinction);
                 blend.numAttachments = 0;
                 break;
             case OitSamplePhase::Shade: {
                 pipeline.name = "OitSample.Spheres.Shade.PSO";
                 pipeline.pixel = org::modules::PipelineShaderSource{ L"OitShaders/samples/oitSampleSpheres.hlsl", L"OitSampleSpheresShadePSMain", L"ps_6_6" };
-                builder.ShaderResource(oit::res::IntegratedTransmittance, oit::res::ZeroTransmittanceSlice);
-                const auto target = [&](std::string_view resource) { return builder.RenderTarget(resource).View(); };
-                bindings.colors = { target(oit::res::Accumulation), target(oit::res::Normalization), target(oit::res::ShadingExtinction) };
-                bindings.size = bindings.colors[0];
                 bindings.shade = true;
                 // The shading targets accumulate (one, one), as every provider's shading raster does.
                 blend.numAttachments = 3;
@@ -141,7 +134,6 @@ namespace {
             context.BindGraphicsPipeline(bindings.pipeline);
             org::modules::record::MiscConstants constants{};
             const auto& p = frame.params;
-            constants[OIT_SAMPLE_SPHERES_CONFIG_DESCRIPTOR_INDEX] = context.Index(bindings.config);
             constants[OIT_SAMPLE_SPHERES_CENTER_X] = std::bit_cast<uint32_t>(p.center[0]);
             constants[OIT_SAMPLE_SPHERES_CENTER_Y] = std::bit_cast<uint32_t>(p.center[1]);
             constants[OIT_SAMPLE_SPHERES_CENTER_Z] = std::bit_cast<uint32_t>(p.center[2]);
