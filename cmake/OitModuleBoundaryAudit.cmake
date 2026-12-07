@@ -5,7 +5,7 @@
 # may not include a host's headers (BasicRenderer/...), a geometry provider's or another module's (CLod/..., VSM/..., Hair/...),
 # reach out of its tree with "../", or name a BasicRenderer resource (a Builtin:: token outside a comment).
 # Its shaders (shaders/, samples/shaders/) include only each other, through the "OitShaders/" prefix, the module ABI
-# (ORGModuleServices/) and the host's interfaces (host/oit_*.hlsli).
+# (ORGModuleServices/) and the host's interfaces (OitHost/oit_*.hlsli).
 if(NOT OIT_MODULE_ROOT)
     message(FATAL_ERROR "OIT_MODULE_ROOT is not set")
 endif()
@@ -42,7 +42,7 @@ foreach(_file IN LISTS _files)
             string(APPEND _violations "  ${_rel}:${_lineNumber}: includes out of its directory: ${_line}\n")
         endif()
         if(_ext MATCHES "^\\.hlsli?$" AND _code MATCHES "#[ \t]*include[ \t]*[<\"]"
-            AND NOT _code MATCHES "#[ \t]*include[ \t]*[<\"](OitShaders/|ORGModuleServices/|host/oit_)")
+            AND NOT _code MATCHES "#[ \t]*include[ \t]*[<\"](OitShaders/|ORGModuleServices/|OitHost/oit_)")
             string(APPEND _violations "  ${_rel}:${_lineNumber}: a shader include outside OitShaders/, the module ABI and the host interfaces: ${_line}\n")
         endif()
         if(_code MATCHES "Builtin::")

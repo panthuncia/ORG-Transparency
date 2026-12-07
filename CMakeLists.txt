@@ -13,7 +13,7 @@
 #
 # The module names nothing of a host or a geometry provider (OitModuleBoundaryAudit): its C++ includes OpenRenderGraph,
 # ORGModuleServices and its own headers; its shaders include each other, the module ABI (ORGModuleServices/) and the host's
-# debug-write interface (host/oit_debug.hlsli). What it asks of the host at run time comes through its options: a module host
+# debug-write interface (OitHost/oit_debug.hlsli). What it asks of the host at run time comes through its options: a module host
 # (pipelines), the frame (camera and debug view), the render size, and where its phases go in the host's frame.
 cmake_minimum_required(VERSION 3.21)
 

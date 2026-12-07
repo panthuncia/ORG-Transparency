@@ -5,7 +5,7 @@
 // the host's debug interface (oit.debug.v1).
 
 #include "OitShaders/include/avboitCommon.hlsli"
-#include "host/oit_debug.hlsli"
+#include "OitHost/oit_debug.hlsli"
 
 float GetNormalizedDepthDistributionExponent(AvboitParams config)
 {

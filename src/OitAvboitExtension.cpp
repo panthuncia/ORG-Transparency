@@ -198,6 +198,7 @@ OitAvboitExtension::OitAvboitExtension(OitAvboitOptions options)
     if (!m_pipelines) {
         throw std::logic_error("OitAvboitExtension needs a module host with an IModulePipelineService (OitAvboitOptions::host)");
     }
+    org::modules::RegisterModuleShaderRoot(*m_pipelines, kShaderPrefix, m_options.shaderDirectory, { "Oit::", "OitIn::" });
     if (m_options.renderSize) {
         m_renderSize = m_options.renderSize();
     }

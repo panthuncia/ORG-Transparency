@@ -8,7 +8,7 @@ namespace oit::in {
 
 	// The lit HDR colour the resolve composites the transparent layer into (read and written).
 	inline constexpr std::string_view HDRColor = "OitIn::HDRColor";
-	// The debug target the host's debug interface (oit.debug.v1, host/oit_debug.hlsli) writes, declared by the integration pass.
+	// The debug target the host's debug interface (oit.debug.v1, OitHost/oit_debug.hlsli) writes, declared by the integration pass.
 	inline constexpr std::string_view DebugTarget = "OitIn::DebugTarget";
 	// The opaque frame's linear depth (view-space distance; the far value where nothing is drawn). Optional: only providers
 	// that test their fragments against it with this slot read it (the sample provider).

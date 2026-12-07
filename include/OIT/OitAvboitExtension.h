@@ -1,8 +1,10 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <DirectXMath.h>
@@ -20,11 +22,20 @@ namespace org::modules { class IModulePipelineService; }
 
 namespace oit {
 
+// The prefix the module's shaders are named and included under: its shader root.
+inline constexpr std::string_view kShaderPrefix = "OitShaders/";
+// The prefix of the host's implementations of the module's HLSL interfaces (oit_debug.hlsli): the module's shaders include them
+// under it, and the host registers it for the folder its implementations are in.
+inline constexpr std::string_view kHostShaderPrefix = "OitHost/";
+
 // What the host gives the transparency module's AVBOIT extension.
 struct OitAvboitOptions {
     // Required. The host's module services: the passes declare their pipelines and command signature through its
     // IModulePipelineService (required).
     org::modules::IModuleHost* host = nullptr;
+    // The folder the host staged the module's shaders in (oit_stage_module_shaders), which the module registers as its shader root (kShaderPrefix)
+    // with the host's pipeline service. Empty: the host registered the root itself.
+    std::filesystem::path shaderDirectory;
     // The render size the graph is built for. Read once, when the extension is made: a new size makes a new graph.
     std::function<DirectX::XMUINT2()> renderSize;
     // Whether this build composites transparency through AVBOIT (gathered each build; false emits no passes).

@@ -22,7 +22,6 @@ the transparent raster of any geometry provider.
 The host gives the extension, through `OitAvboitOptions`:
 
 - a module host whose `IModulePipelineService` the passes declare their pipelines through;
-- its frame source;
 - the render size, read once per extension instance;
 - whether a build composites through AVBOIT;
 - the insert points of its tail and composite;
@@ -37,8 +36,10 @@ own `clod.material.shade.v1`.
 
 ## Shaders
 
-The host compiles the shaders at run time. `oit_stage_module_shaders(<target> <dir>)` stages them into `<dir>`, which the host
-registers as the `OitShaders/` include prefix:
+The host compiles the shaders at run time. `oit_stage_module_shaders(<target> <dir>)` stages them into `<dir>`, which the module
+registers as its shader root, the `OitShaders/` include prefix (`oit::kShaderPrefix`), when the host passes `<dir>` as
+`OitAvboitOptions::shaderDirectory`. The host registers `OitHost/` (`oit::kHostShaderPrefix`) for its implementation of the
+debug interface. The staged layout:
 
 | Staged at | Contents |
 |---|---|
@@ -52,7 +53,7 @@ pass passes a descriptor index. oit.fragment.v2 is what a provider's fragments c
 `OitCaptureExtinction`, `OitShadeTransmittance`, `OitShadeOutputs`, plus `OitRenderSize`, `OitLowResolutionSize` and
 `OitPrimaryCamera` for a provider without a camera of its own.
 
-The host implements one HLSL interface: `host/oit_debug.hlsli` (oit.debug.v1), `OitHostWriteDebugValue(uint2 pixel, float
+The host implements one HLSL interface: `OitHost/oit_debug.hlsli` (oit.debug.v1), `OitHostWriteDebugValue(uint2 pixel, float
 value)`, through which the integration writes the active AVBOIT debug view.
 
 `OitModuleBoundaryAudit` (ctest) fails if any file here includes a host's or a provider's header, or names a host resource.
