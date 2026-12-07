@@ -32,7 +32,7 @@ depth) to its own with `org::ModuleBindings`.
 
 The module knows nothing of the application's materials or lighting. A provider shades its fragments however it likes and
 hands the module plain values: linear depth, opacity, transmission tint and radiance. CLod asks its host for these through its
-own `clod.material.shade.v1`.
+own `clod.material.shade`.
 
 ## Shaders
 
@@ -53,7 +53,7 @@ pass passes a descriptor index. oit.fragment.v2 is what a provider's fragments c
 `OitCaptureExtinction`, `OitShadeTransmittance`, `OitShadeOutputs`, plus `OitRenderSize`, `OitLowResolutionSize` and
 `OitPrimaryCamera` for a provider without a camera of its own.
 
-The host implements one HLSL interface: `OitHost/oit_debug.hlsli` (oit.debug.v1), `OitHostWriteDebugValue(uint2 pixel, float
+The host implements one HLSL interface: `OitHost/oit_debug.hlsli` (oit.debug), `OitHostWriteDebugValue(uint2 pixel, float
 value)`, through which the integration writes the active AVBOIT debug view.
 
 `OitModuleBoundaryAudit` (ctest) fails if any file here includes a host's or a provider's header, or names a host resource.

@@ -2,7 +2,7 @@
 // chromatic extinction of each occupied slice become the transmittance in front of every slice (Oit::IntegratedTransmittance)
 // and the slice where it reaches the threshold (Oit::ZeroTransmittanceSlice). With one of the module's debug views active
 // (Oit::Frame debugView, kOitDebugView*), it also writes the view's value over the tile's full resolution pixels through
-// the host's debug interface (oit.debug.v1).
+// the host's debug interface (oit.debug).
 
 #include "OitShaders/include/avboitCommon.hlsli"
 #include "OitHost/oit_debug.hlsli"
