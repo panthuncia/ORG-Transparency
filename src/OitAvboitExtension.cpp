@@ -242,7 +242,16 @@ void OitAvboitExtension::InitializeResources()
     m_sliceLayoutBuffer = structured(1, sizeof(AvboitSliceLayout), false, "AVBOIT Slice Layout");
     m_occupancyHistogramBuffer = structured(AvboitDefaultVirtualSliceCount, sizeof(uint32_t), false, "AVBOIT Occupancy Histogram");
     m_depthWarpLUTBuffer = structured(AvboitDepthWarpLUTResolution, sizeof(AvboitDepthWarpLUTEntry), false, "AVBOIT Depth Warp LUT");
-    m_fitStateBuffer = structured(1, sizeof(AvboitFitState), false, "AVBOIT Adaptive Fit State");
+    // Kept across builds when the host holds them (OitAvboitPersistentState).
+    auto* persistent = m_options.persistent.get();
+    if (persistent && persistent->fitState) m_fitStateBuffer = persistent->fitState;
+    else m_fitStateBuffer = structured(1, sizeof(AvboitFitState), false, "AVBOIT Adaptive Fit State");
+    if (persistent && persistent->depthBounds) m_depthBoundsBuffer = persistent->depthBounds;
+    else m_depthBoundsBuffer = structured(2, sizeof(uint32_t), false, "AVBOIT Depth Bounds");
+    if (persistent) {
+        persistent->fitState = m_fitStateBuffer;
+        persistent->depthBounds = m_depthBoundsBuffer;
+    }
     m_earlyDepthTileCommandsBuffer = structured(1, sizeof(AvboitEarlyDepthTileIndirectCommand), true, "AVBOIT Early Depth Tile Commands");
     m_earlyDepthTileCountBuffer = structured(1, sizeof(uint32_t), true, "AVBOIT Early Depth Tile Count");
 
@@ -268,6 +277,7 @@ void OitAvboitExtension::TagResourceUsages()
     tag(m_occupancyHistogramBuffer, "Transparency AVBOIT adaptive histogram");
     tag(m_depthWarpLUTBuffer, "Transparency AVBOIT depth warp LUT");
     tag(m_fitStateBuffer, "Transparency AVBOIT adaptive fit state");
+    tag(m_depthBoundsBuffer, "Transparency AVBOIT adaptive fit state");
     tag(m_earlyDepthTileCommandsBuffer, "Transparency AVBOIT early depth");
     tag(m_earlyDepthTileCountBuffer, "Transparency AVBOIT early depth");
     for (const auto& texture : {m_occupancyTexture, m_occupancySliceMaskTexture, m_extinctionTexture, m_chromaticExtinctionTexture,
@@ -289,6 +299,7 @@ std::shared_ptr<org::Resource> OitAvboitExtension::ProvideResource(org::Resource
     if (key == res::DepthWarpLUT) return m_depthWarpLUTBuffer;
     if (key == res::Occupancy) return m_occupancyTexture;
     if (key == res::OccupancySliceMask) return m_occupancySliceMaskTexture;
+    if (key == res::DepthBounds) return m_depthBoundsBuffer;
     if (key == res::Extinction) return m_extinctionTexture;
     if (key == res::ChromaticExtinction) return m_chromaticExtinctionTexture;
     if (key == res::IntegratedTransmittance) return m_integratedTransmittanceTexture;
@@ -303,7 +314,7 @@ std::shared_ptr<org::Resource> OitAvboitExtension::ProvideResource(org::Resource
 std::vector<org::ResourceIdentifier> OitAvboitExtension::GetSupportedKeys()
 {
     return {
-        res::Frame, res::SliceLayout, res::DepthWarpLUT, res::Occupancy, res::OccupancySliceMask, res::Extinction,
+        res::Frame, res::SliceLayout, res::DepthWarpLUT, res::Occupancy, res::OccupancySliceMask, res::DepthBounds, res::Extinction,
         res::ChromaticExtinction, res::IntegratedTransmittance, res::ZeroTransmittanceSlice, res::Accumulation,
         res::Normalization, res::ShadingExtinction, res::EarlyDepth,
     };
@@ -347,6 +358,7 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
         std::make_shared<AvboitSetupPass>(
             m_frameBuffer,
             m_fitStateBuffer,
+            m_options.persistent ? m_options.persistent->fitStateInitialized : std::make_shared<bool>(false),
             AvboitSetupPass::Targets{
                 m_occupancyTexture, m_occupancySliceMaskTexture, m_integratedTransmittanceTexture, m_zeroTransmittanceSliceTexture,
                 m_accumulationTexture, m_normalizationTexture, m_shadingExtinctionTexture},
@@ -358,6 +370,7 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
             builder.ConstantBuffer(res::Frame);
             internal(builder, res::internal::FitState, m_fitStateBuffer, false);
             builder.UnorderedAccess(res::SliceLayout);
+            builder.UnorderedAccess(res::DepthBounds);
             return std::nullopt;
         }, after(kSetupPassName));
 
@@ -382,6 +395,7 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
             layout(builder);
             internal(builder, res::internal::OccupancyHistogram, m_occupancyHistogramBuffer, false);
             internal(builder, res::internal::FitState, m_fitStateBuffer, true);
+            builder.ShaderResource(res::DepthBounds);
             return std::nullopt;
         }, after(kOccupancyHistogramPassName));
 

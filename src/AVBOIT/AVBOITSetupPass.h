@@ -36,6 +36,7 @@ public:
     AvboitSetupPass(
         std::shared_ptr<org::Buffer> frameBuffer,
         std::shared_ptr<org::Buffer> fitStateBuffer,
+        std::shared_ptr<bool> fitStateInitialized,
         Targets targets,
         uint32_t renderWidth,
         uint32_t renderHeight);
@@ -52,7 +53,8 @@ private:
     std::shared_ptr<org::Buffer> m_fitStateBuffer;
     Targets m_targets;
     AvboitFrame m_frame{};
-    bool m_fitStateInitialized = false;
+    // Shared with the builds before and after this one when the fit state is kept across builds (OitAvboitPersistentState).
+    std::shared_ptr<bool> m_fitStateInitialized;
 };
 
 } // namespace oit

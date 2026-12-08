@@ -32,6 +32,9 @@ namespace oit::res {
 	// Occupancy phase: a provider's raster writes occupancy and the slice mask.
 	inline constexpr std::string_view Occupancy = "Oit::Occupancy";
 	inline constexpr std::string_view OccupancySliceMask = "Oit::OccupancySliceMask";
+	// The transparent fragments' nearest and farthest linear depth this frame (two uints, the floats' bits; the adaptive fit
+	// clears it): the fit update makes the next frame's slice domain from it.
+	inline constexpr std::string_view DepthBounds = "Oit::DepthBounds";
 	// Capture phase: a provider's raster writes occupancy and the scalar and chromatic extinction slices.
 	inline constexpr std::string_view Extinction = "Oit::Extinction";
 	inline constexpr std::string_view ChromaticExtinction = "Oit::ChromaticExtinction";

@@ -42,13 +42,13 @@ float ComputeDepthFromBaseSliceCoordinate(AvboitParams config, float baseSliceCo
     const uint domainSliceCount = max(config.virtualSliceCount, max(config.sliceCount, 1u));
     if (domainSliceCount <= 1u)
     {
-        return config.viewNearDepth;
+        return config.sliceNearDepth;
     }
 
     const float normalizedDistributedDepth = saturate(baseSliceCoordinate / (float)(domainSliceCount - 1u));
     const float inverseExponent = rcp(max(config.depthDistributionExponent, 1.0e-4f));
     const float normalizedDepth = pow(normalizedDistributedDepth, inverseExponent);
-    return lerp(config.viewNearDepth, config.viewFarDepth, normalizedDepth);
+    return lerp(config.sliceNearDepth, config.sliceFarDepth, normalizedDepth);
 }
 
 float InvertWarpedSliceCoordinate(AvboitParams config, float warpedSliceCoordinate)
@@ -156,6 +156,6 @@ float AVBOITEarlyDepthPSMain(AVBOITEarlyDepthVSOutput input) : SV_Depth
     }
 
     const float baseSliceCoordinate = InvertWarpedSliceCoordinate(config, conservativeWarpedSliceCoordinate);
-    const float linearDepth = max(ComputeDepthFromBaseSliceCoordinate(config, baseSliceCoordinate), config.viewNearDepth);
+    const float linearDepth = max(ComputeDepthFromBaseSliceCoordinate(config, baseSliceCoordinate), config.sliceNearDepth);
     return AvboitHardwareDepth(frame, linearDepth);
 }

@@ -9,8 +9,10 @@ the transparent raster of any geometry provider.
   - the debug views (`OitDebugViews.h`);
   - the AVBOIT GPU layouts (`OitAvboitTypes.h`).
 - `ORGTransparency::Avboit`: the AVBOIT graph extension (`OIT/OitAvboitExtension.h`). It owns the module's resources and
-  provides 13 of them by name: `Oit::Frame`, `Oit::SliceLayout`, `Oit::DepthWarpLUT` and the phase textures. Its internal
-  buffers (the occupancy histogram, the fit state, the early depth's tile list) stay its own. It emits the screen-space passes
+  provides 14 of them by name: `Oit::Frame`, `Oit::SliceLayout`, `Oit::DepthWarpLUT`, `Oit::DepthBounds` (the transparent
+  fragments' depth range, from which the adaptive fit makes the next frame's slice domain) and the phase textures. Its internal
+  buffers (the occupancy histogram, the fit state, the early depth's tile list) stay its own; a host that passes
+  `OitAvboitOptions::persistent` keeps the fit state and depth bounds across graph builds, so the temporal fit carries on. It emits the screen-space passes
   around the provider's three phases: setup and adaptive fit, occupancy histogram and depth warp, transmittance integration and
   early depth, and the resolve into the host's colour. With it come two headers for providers and hosts:
   - `OitPhase.h`: `oit::DeclarePhase(builder, oit::Phase)`, what a provider's raster pass declares to draw in a phase;

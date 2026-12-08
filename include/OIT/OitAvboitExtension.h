@@ -28,6 +28,17 @@ inline constexpr std::string_view kShaderPrefix = "OitShaders/";
 // under it, and the host registers it for the folder its implementations are in.
 inline constexpr std::string_view kHostShaderPrefix = "OitHost/";
 
+// What the AVBOIT extension keeps across graph builds when its host holds it (OitAvboitOptions::persistent): the adaptive fit's
+// state and the depth bounds its update reads. The fit is temporal (each frame's layout comes from the frames before), so a new
+// graph (a setting, a capture's readback passes) continues it instead of starting over from the camera's whole depth range,
+// which for a few frames composited close surfaces unordered again (BF-24). The extension fills the buffers on its first build.
+struct OitAvboitPersistentState {
+    std::shared_ptr<org::Buffer> fitState;
+    std::shared_ptr<org::Buffer> depthBounds;
+    // Whether the fit state holds its initial upload (AvboitSetupPass), shared by every build's setup pass.
+    std::shared_ptr<bool> fitStateInitialized = std::make_shared<bool>(false);
+};
+
 // What the host gives the transparency module's AVBOIT extension.
 struct OitAvboitOptions {
     // Required. The host's module services: the passes declare their pipelines and command signature through its
@@ -47,6 +58,9 @@ struct OitAvboitOptions {
     org::ExternalInsertPoint compositeInsertPoint;
     // Called once per resource the extension makes, for the host's diagnostics directory. Optional.
     std::function<void(const std::shared_ptr<org::Resource>&)> publishDiagnostic;
+    // What the extension keeps across graph builds (OitAvboitPersistentState). Optional: without it each build starts the fit
+    // over.
+    std::shared_ptr<OitAvboitPersistentState> persistent;
 };
 
 // The transparency module's AVBOIT extension ("Oit"): the AVBOIT resources, of which it provides the frame, the slice layout,
@@ -80,6 +94,7 @@ private:
     // The module's own: read by name inside its passes (PassBuilder::NameUse), not provided to the graph.
     std::shared_ptr<org::Buffer> m_occupancyHistogramBuffer;
     std::shared_ptr<org::Buffer> m_fitStateBuffer;
+    std::shared_ptr<org::Buffer> m_depthBoundsBuffer;
     std::shared_ptr<org::Buffer> m_earlyDepthTileCommandsBuffer;
     std::shared_ptr<org::Buffer> m_earlyDepthTileCountBuffer;
     std::shared_ptr<org::PixelBuffer> m_occupancyTexture;

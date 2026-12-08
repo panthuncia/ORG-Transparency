@@ -36,6 +36,7 @@ namespace oit {
 		case Phase::Occupancy:
 			declaration.size = builder.UnorderedAccess(res::Occupancy).View();
 			builder.UnorderedAccess(res::OccupancySliceMask);
+			builder.UnorderedAccess(res::DepthBounds);
 			break;
 		case Phase::Capture:
 			// Occupancy too: every provider's capture raster declares the same, so they share one state.

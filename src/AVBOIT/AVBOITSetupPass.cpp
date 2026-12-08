@@ -16,11 +16,13 @@ namespace oit {
 AvboitSetupPass::AvboitSetupPass(
     std::shared_ptr<org::Buffer> frameBuffer,
     std::shared_ptr<org::Buffer> fitStateBuffer,
+    std::shared_ptr<bool> fitStateInitialized,
     Targets targets,
     uint32_t renderWidth,
     uint32_t renderHeight)
     : m_frameBuffer(std::move(frameBuffer))
     , m_fitStateBuffer(std::move(fitStateBuffer))
+    , m_fitStateInitialized(fitStateInitialized ? std::move(fitStateInitialized) : std::make_shared<bool>(false))
     , m_targets(std::move(targets))
 {
     m_frame.sliceCount = AvboitDefaultSliceCount;
@@ -70,10 +72,10 @@ void AvboitSetupPass::Update(const org::UpdateExecutionContext& executionContext
     }
     UploadBufferData(&m_frame, sizeof(m_frame), org::runtime::UploadTarget::FromShared(m_frameBuffer), 0);
 
-    if (!m_fitStateInitialized) {
+    if (!*m_fitStateInitialized) {
         const AvboitFitState fitState{};
         UploadBufferData(&fitState, sizeof(AvboitFitState), org::runtime::UploadTarget::FromShared(m_fitStateBuffer), 0);
-        m_fitStateInitialized = true;
+        *m_fitStateInitialized = true;
     }
 }
 

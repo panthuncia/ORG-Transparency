@@ -17,6 +17,10 @@ inline constexpr float AvboitMaxDepthDistributionExponent = 2.0f;
 inline constexpr float AvboitDefaultLookupDepthBiasInSlices = 2.0f;
 inline constexpr float AvboitDefaultZeroTransmittanceThreshold = 1.0e-3f;
 inline constexpr float AvboitDefaultResolutionScale = 1.0f / static_cast<float>(AvboitDefaultDownsampleFactor);
+// The slice domain (BF-24): the depth range the slices span is the last frame's transparent fragments' (Oit::DepthBounds), widened
+// on each side by this share of its extent and by AvboitSliceDomainRelativeMargin of its far depth, within the camera's.
+inline constexpr float AvboitSliceDomainPadding = 0.05f;
+inline constexpr float AvboitSliceDomainRelativeMargin = 0.01f;
 static_assert(AvboitDefaultVirtualSliceCount <= 32u, "AVBOIT occupancy slice mask supports up to 32 virtual slices");
 
 // Oit::Frame (a constant buffer): what the setup pass writes each frame from the host's posted frame. No descriptor indices:
@@ -47,12 +51,14 @@ struct alignas(16) AvboitFrame
 
 static_assert(sizeof(AvboitFrame) == 272u, "AvboitFrame size must match HLSL");
 
-// Oit::SliceLayout: the frame's virtual slice count and depth distribution, written on the GPU by the adaptive fit.
+// Oit::SliceLayout: the frame's virtual slice count, depth distribution and slice domain (the linear depths the slices span),
+// written on the GPU by the adaptive fit.
 struct AvboitSliceLayout
 {
     uint32_t virtualSliceCount = 0u;
     float depthDistributionExponent = 0.0f;
-    uint32_t pad[2] = {};
+    float sliceNearDepth = 0.0f;
+    float sliceFarDepth = 0.0f;
 };
 
 static_assert(sizeof(AvboitSliceLayout) == 16u, "AvboitSliceLayout size must match HLSL");
@@ -73,9 +79,13 @@ struct AvboitFitState
     uint32_t occupiedVirtualSliceCount = 0u;
     float fittedDepthDistributionExponent = AvboitDefaultDepthDistributionExponent;
     uint32_t pad1 = 0u;
+    // The next frame's slice domain, from this frame's Oit::DepthBounds; near >= far: the camera's near and far planes.
+    float fittedSliceNearDepth = 0.0f;
+    float fittedSliceFarDepth = 0.0f;
+    uint32_t pad2[2] = {};
 };
 
-static_assert(sizeof(AvboitFitState) == 16u, "AvboitFitState size must match HLSL");
+static_assert(sizeof(AvboitFitState) == 32u, "AvboitFitState size must match HLSL");
 
 struct AvboitEarlyDepthTileIndirectCommand
 {

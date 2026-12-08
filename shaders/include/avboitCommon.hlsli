@@ -31,8 +31,8 @@ struct AvboitParams
     uint lowResolutionHeight;
     uint renderWidth;
     uint renderHeight;
-    float viewNearDepth;
-    float viewFarDepth;
+    float sliceNearDepth;   // the slice domain: the layout's fitted one (BF-24), or the camera's planes before a fit
+    float sliceFarDepth;
     float depthDistributionExponent;
     float lookupDepthBiasInSlices;
     float zeroTransmittanceThreshold;
@@ -53,8 +53,9 @@ AvboitParams AvboitMakeParams(AvboitFrame frame, AvboitSliceLayout layout)
     params.lowResolutionHeight = frame.lowResolutionHeight;
     params.renderWidth = frame.renderWidth;
     params.renderHeight = frame.renderHeight;
-    params.viewNearDepth = frame.viewNearDepth;
-    params.viewFarDepth = frame.viewFarDepth;
+    const bool fitted = layout.sliceFarDepth > layout.sliceNearDepth && layout.sliceNearDepth > 0.0f;
+    params.sliceNearDepth = fitted ? layout.sliceNearDepth : frame.viewNearDepth;
+    params.sliceFarDepth = fitted ? layout.sliceFarDepth : frame.viewFarDepth;
     params.depthDistributionExponent = layout.depthDistributionExponent;
     params.lookupDepthBiasInSlices = frame.lookupDepthBiasInSlices;
     params.zeroTransmittanceThreshold = frame.zeroTransmittanceThreshold;
@@ -142,8 +143,8 @@ float SampleDepthWarpLUT(
 
 float ComputeBaseDepthSliceCoordinate(AvboitParams config, float depth)
 {
-    const float depthRange = max(config.viewFarDepth - config.viewNearDepth, 1.0e-5f);
-    const float normalizedDepth = saturate((depth - config.viewNearDepth) / depthRange);
+    const float depthRange = max(config.sliceFarDepth - config.sliceNearDepth, 1.0e-5f);
+    const float normalizedDepth = saturate((depth - config.sliceNearDepth) / depthRange);
     const float depthExponent = max(config.depthDistributionExponent, 1.0e-4f);
     const float distributedDepth = pow(normalizedDepth, depthExponent);
     const uint domainSliceCount = max(config.virtualSliceCount, max(config.sliceCount, 1u));

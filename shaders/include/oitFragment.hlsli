@@ -8,6 +8,7 @@
 //
 //   occupancy phase (low resolution raster):
 //     void OitWriteOccupancy(uint2 lowPixel, float linearDepth)
+//         also gathers the frame's depth bounds (Oit::DepthBounds) for the next frame's slice domain
 //   capture phase (extinction; low or full resolution raster):
 //     void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, float3 transmissionTint, float lowResolutionPixelCoverage)
 //         lowResolutionPixelCoverage: the share of a low resolution pixel one fragment covers (1 for a low resolution raster,
@@ -74,6 +75,19 @@ void OitWriteOccupancy(uint2 lowPixel, float linearDepth)
     const uint occupancySliceMask = virtualSliceIndex0 == virtualSliceIndex1 ? sliceBit0 : (sliceBit0 | sliceBit1);
     uint ignoredOccupancyMask;
     InterlockedOr(occupancySliceMaskTexture[lowPixel], occupancySliceMask, ignoredOccupancyMask);
+
+    // The frame's depth bounds (Oit::DepthBounds), the next frame's slice domain: one atomic per wave. Positive floats order as
+    // their bits.
+    const uint depthBits = asuint(max(linearDepth, 0.0f));
+    const uint waveNearest = WaveActiveMin(depthBits);
+    const uint waveFarthest = WaveActiveMax(depthBits);
+    if (WaveIsFirstLane())
+    {
+        RWStructuredBuffer<uint> depthBounds = ResourceDescriptorHeap[ResourceDescriptorIndex(Oit::DepthBounds)];
+        uint ignoredBound;
+        InterlockedMin(depthBounds[0], waveNearest, ignoredBound);
+        InterlockedMax(depthBounds[1], waveFarthest, ignoredBound);
+    }
 }
 
 void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, float3 transmissionTint, float lowResolutionPixelCoverage)
@@ -201,7 +215,11 @@ void OitShadeOutputs(float opacity, float3 transmissionTint, float3 transmittanc
         : scalarOpticalDepth.xxx;
     accumulation = float4(radiance * weight, 0.0f);
     normalization = float4(weight, 0.0f);
-    shadingExtinction = float4(shadingOpticalDepth * transmittance, 0.0f);
+    // The fragment's whole optical depth, not scaled by the transmittance in front of it: the resolve's residual exp(-sum) is the
+    // product of every fragment's 1 - opacity whatever their order, and with weights opacity x transmittance in front the
+    // weights sum to exactly 1 - that product, so the resolve is Porter-Duff over (BF-24). Scaled by the transmittance, a back
+    // surface counted only its visible share, and a pixel behind two sheets showed more background than their opacities pass.
+    shadingExtinction = float4(shadingOpticalDepth, 0.0f);
 }
 
 #endif // OIT_FRAGMENT_HLSLI

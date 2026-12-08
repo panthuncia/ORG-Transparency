@@ -14,6 +14,8 @@ static const float AVBOIT_DEFAULT_ZERO_TRANSMITTANCE_THRESHOLD = 1.0e-3f;
 static const float AVBOIT_DEFAULT_RESOLUTION_SCALE = 0.25f;
 static const float AVBOIT_MIN_DEPTH_DISTRIBUTION_EXPONENT = 0.5f;
 static const float AVBOIT_MAX_DEPTH_DISTRIBUTION_EXPONENT = 2.0f;
+static const float AVBOIT_SLICE_DOMAIN_PADDING = 0.05f;
+static const float AVBOIT_SLICE_DOMAIN_RELATIVE_MARGIN = 0.01f;
 
 // oit::DebugView.
 static const uint kOitDebugViewNone = 0u;
@@ -56,7 +58,8 @@ struct AvboitSliceLayout
 {
     uint virtualSliceCount;
     float depthDistributionExponent;
-    uint2 pad;
+    float sliceNearDepth;       // the linear depths the slices span (the fitted slice domain, BF-24)
+    float sliceFarDepth;
 };
 
 static const uint AVBOIT_DEPTH_WARP_FLAG_FILTER_TO_NEXT = 1u;
@@ -73,6 +76,9 @@ struct AvboitFitState
     uint occupiedVirtualSliceCount;
     float fittedDepthDistributionExponent;
     uint pad1;
+    float fittedSliceNearDepth; // the next frame's slice domain; near >= far: the camera's planes
+    float fittedSliceFarDepth;
+    uint2 pad2;
 };
 
 struct AvboitEarlyDepthTileIndirectCommand
