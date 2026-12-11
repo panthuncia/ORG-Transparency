@@ -18,7 +18,7 @@ namespace oit::in {
 
 // The transparency module's resources (AVBOIT), by the names its extension provides them under (OitAvboitExtension). A geometry
 // provider's transparent raster declares the ones of its phase with oit::DeclarePhase (OitPhase.h), and its fragments read
-// them by these names through oit.fragment.v2.
+// them by these names through oit.fragment.v3.
 namespace oit::res {
 
 	// The frame's constants (AvboitFrame, a constant buffer the setup pass writes from the host's posted frame).

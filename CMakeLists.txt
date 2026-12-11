@@ -85,7 +85,7 @@ endif()
 # "OitShaders/" include prefix; every include between them is spelled through it:
 #   <dir>/                      the AVBOIT screen-space shaders (shaders/*.hlsl; pipelines name them OitShaders/<file>)
 #   <dir>/include/              the provider-facing shaders: the AVBOIT types, the helpers that read the module's resources
-#                               by name, and oit.fragment.v2 (oitFragment.hlsli)
+#                               by name, and oit.fragment.v3 (oitFragment.hlsli)
 #   <dir>/OIT/RootConstants/    the pass constant header (include/OIT/RootConstants)
 #   <dir>/samples/              the sample provider's shader, <dir>/OIT/Samples/ its constant header
 set(OIT_SHADER_FILES

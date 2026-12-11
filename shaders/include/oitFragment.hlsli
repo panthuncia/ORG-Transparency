@@ -1,7 +1,7 @@
 #ifndef OIT_FRAGMENT_HLSLI
 #define OIT_FRAGMENT_HLSLI
 
-// The transparency module's fragment interface (oit.fragment.v2): what a geometry provider's transparent pixel shaders call in
+// The transparency module's fragment interface (oit.fragment.v3): what a geometry provider's transparent pixel shaders call in
 // each phase, on plain values, so the provider knows nothing of AVBOIT's volumes and the module nothing of the provider's
 // materials. A provider's pass declares the phase's resources with oit::DeclarePhase (OIT/OitPhase.h); its fragments then
 // call:
@@ -34,6 +34,15 @@
 // The module derives the rest (the weights 1 - Q, the optical depths) itself. One fragment alone composites to
 // premultipliedRadiance + Q times the background. A provider tests its fragments against its own opaque depth before calling
 // these.
+
+// The contract's version. A provider defines OIT_FRAGMENT_EXPECTED_VERSION to the version it was written for before it includes
+// this file; a provider written for another version then fails to compile here instead of passing values of the old meaning.
+#define OIT_FRAGMENT_VERSION 3
+#if !defined(OIT_FRAGMENT_EXPECTED_VERSION)
+#error "oit.fragment: define OIT_FRAGMENT_EXPECTED_VERSION (the contract version the provider was written for) before including oitFragment.hlsli"
+#elif OIT_FRAGMENT_EXPECTED_VERSION != OIT_FRAGMENT_VERSION
+#error "oit.fragment: the provider was written for another contract version (this is oit.fragment.v3)"
+#endif
 
 #include "OitShaders/include/avboitCommon.hlsli"
 

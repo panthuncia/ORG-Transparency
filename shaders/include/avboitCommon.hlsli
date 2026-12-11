@@ -1,7 +1,7 @@
 #ifndef AVBOIT_COMMON_HLSLI
 #define AVBOIT_COMMON_HLSLI
 
-// The transparency module's AVBOIT helpers, shared by its screen-space passes and its fragment interface (oit.fragment.v2,
+// The transparency module's AVBOIT helpers, shared by its screen-space passes and its fragment interface (oit.fragment.v3,
 // oitFragment.hlsli). They read the module's own resources by name: Oit::Frame (the frame's constants), Oit::SliceLayout
 // (the adaptive fit's layout for the frame) and Oit::DepthWarpLUT; a pass that calls them declares those names.
 //
