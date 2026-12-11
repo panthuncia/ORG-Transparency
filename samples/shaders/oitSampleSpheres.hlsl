@@ -129,6 +129,17 @@ void OitSampleSpheresOccupancyPSMain(OitSampleVSOutput input)
     OitWriteOccupancy(hit.lowPixel, hit.linearDepth);
 }
 
+// The sphere's throughput (oitFragment.hlsli): coverage alpha whose optical depth -ln(1 - alpha) is spread over the channels by
+// the tint's absorption, so a coloured sphere passes its own colour.
+float3 OitSampleThrough(float alpha, float3 tint)
+{
+    const float3 absorption = -log(max(saturate(tint), 1.0e-3f.xxx));
+    const float mean = max((absorption.r + absorption.g + absorption.b) / 3.0f, 1.0e-4f);
+    const float3 share = max(absorption.r, max(absorption.g, absorption.b)) - min(absorption.r, min(absorption.g, absorption.b)) > 1.0e-3f
+        ? absorption / mean : 1.0f.xxx;
+    return exp(log(max(1.0f - saturate(alpha), 1.0e-4f)) * share);
+}
+
 [shader("pixel")]
 void OitSampleSpheresCapturePSMain(OitSampleVSOutput input)
 {
@@ -140,7 +151,7 @@ void OitSampleSpheresCapturePSMain(OitSampleVSOutput input)
     const OitFrameCamera camera = OitPrimaryCamera();
     const float3 viewWS = normalize(hit.positionWS - camera.positionWorldSpace);
     const float alpha = OitSampleAlpha(hit, viewWS);
-    OitCaptureExtinction(hit.lowPixel, hit.linearDepth, alpha, input.tint, 1.0f);
+    OitCaptureExtinction(hit.lowPixel, hit.linearDepth, OitSampleThrough(alpha, input.tint), 1.0f);
 }
 
 struct OitSampleShadeOutput
@@ -174,6 +185,7 @@ OitSampleShadeOutput OitSampleSpheresShadePSMain(OitSampleVSOutput input)
     const float3 halfVector = normalize(lightDirection - viewWS);
     const float specular = pow(saturate(dot(hit.normalWS, halfVector)), 64.0f);
     const float3 radiance = input.tint * diffuse + specular.xxx * 4.0f;
-    OitShadeOutputs(alpha, input.tint, transmittance, radiance, output.accumulation, output.normalization, output.shadingExtinction);
+    OitShadeOutputs(OitSampleThrough(alpha, input.tint), radiance * alpha, transmittance, output.accumulation, output.normalization,
+        output.shadingExtinction);
     return output;
 }

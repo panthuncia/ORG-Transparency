@@ -8,7 +8,7 @@
 //   AvboitFrame AvboitLoadFrame()                         this frame's constants (Oit::Frame)
 //   AvboitParams AvboitLoadParams()                       the slice layout the helpers below take (Oit::Frame + Oit::SliceLayout)
 //   float GetAVBOITLuma(float3 value), bool UsesChromaticTransmittance(float3 tint)
-//   float3 ComputeChromaticExtinctionOpticalDepth(float scalarOpticalDepth, float3 tint)
+//   float3 OitOpticalDepth(float3 through)                -ln Q per channel, Q floored at 1e-4
 //   uint GetChromaticExtinctionSliceIndex(params, sliceIndex, channelIndex)
 //   float ComputeBaseDepthSliceCoordinate(params, depth), ComputeDepthSliceCoordinate(params, depth)
 //                                                         a fragment's depth to its (depth-warped) slice coordinate
@@ -80,14 +80,10 @@ bool UsesChromaticTransmittance(float3 tint)
     return maxChannel - minChannel > 1.0e-3f;
 }
 
-float3 ComputeChromaticExtinctionOpticalDepth(float scalarOpticalDepth, float3 tint)
+// A fragment's optical depth per channel from its throughput Q (oitFragment.hlsli): -ln Q, with Q floored at 1e-4.
+float3 OitOpticalDepth(float3 through)
 {
-    const float3 clampedTint = saturate(tint);
-    const float3 channelAbsorption = -log(max(clampedTint, 1.0e-3f.xxx));
-    const float averageAbsorption = max(
-        (channelAbsorption.r + channelAbsorption.g + channelAbsorption.b) / 3.0f,
-        1.0e-4f);
-    return scalarOpticalDepth * (channelAbsorption / averageAbsorption.xxx);
+    return -log(max(saturate(through), 1.0e-4f.xxx));
 }
 
 uint GetChromaticExtinctionSliceIndex(AvboitParams config, uint sliceIndex, uint channelIndex)

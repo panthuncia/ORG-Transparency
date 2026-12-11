@@ -33,8 +33,9 @@ The host binds the imported resources (`oit::in`: its HDR colour, its debug targ
 depth) to its own with `org::ModuleBindings`.
 
 The module knows nothing of the application's materials or lighting. A provider shades its fragments however it likes and
-hands the module plain values: linear depth, opacity, transmission tint and radiance. CLod asks its host for these through its
-own `clod.material.shade`.
+hands the module plain values: linear depth, the per-channel throughput Q (the share of light passing straight through) and
+the radiance premultiplied by coverage. The module derives its weights and optical depths from Q (`oitFragment.hlsli` states the
+contract). CLod asks its host for these through its own `clod.material.shade`.
 
 ## Shaders
 

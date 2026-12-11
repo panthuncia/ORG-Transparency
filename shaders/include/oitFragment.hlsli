@@ -10,13 +10,13 @@
 //     void OitWriteOccupancy(uint2 lowPixel, float linearDepth)
 //         also gathers the frame's depth bounds (Oit::DepthBounds) for the next frame's slice domain
 //   capture phase (extinction; low or full resolution raster):
-//     void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, float3 transmissionTint, float lowResolutionPixelCoverage)
-//         lowResolutionPixelCoverage: the share of a low resolution pixel one fragment covers (1 for a low resolution raster,
+//     void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float3 through, float share)
+//         share: the part of a low resolution pixel one fragment covers (1 for a low resolution raster,
 //         1 / AVBOIT_DEFAULT_DOWNSAMPLE_FACTOR^2 for a full resolution one)
 //   shade phase (full resolution raster, three render targets: accumulation, normalization, shading extinction):
 //     bool OitShadeTransmittance(uint2 pixel, float linearDepth, out float3 transmittance)
 //         false: the fragment is hidden behind the transmittance threshold and writes zeros
-//     void OitShadeOutputs(float opacity, float3 transmissionTint, float3 transmittance, float3 radiance,
+//     void OitShadeOutputs(float3 through, float3 premultipliedRadiance, float3 transmittance,
 //                          out float4 accumulation, out float4 normalization, out float4 shadingExtinction)
 //   any phase:
 //     uint2 OitRenderSize(), OitLowResolutionSize()   the full and low resolution sizes the module's targets have
@@ -24,9 +24,16 @@
 //                                                      viewProjection as rasterized; row vectors), for a provider
 //                                                      without a camera of its own
 //
-// opacity is the fragment's (saturated); transmissionTint the colour light passing through it keeps (chromatic extinction:
-// white or grey is plain extinction); radiance what the fragment sends towards the camera, however the provider shades it.
-// A provider tests its fragments against its own opaque depth before calling these.
+// The contract: a fragment is two values.
+//   through                the per-channel throughput Q in [0, 1]: the share of the light behind the fragment that passes
+//                          straight through it. A fragment of coverage a that blocks what it covers has Q = 1 - a; a surface
+//                          of coverage C whose covered part transmits T has Q = (1 - C) + C T. Its optical depth is -ln Q
+//                          per channel: equal channels are plain extinction, unequal ones chromatic extinction.
+//   premultipliedRadiance  the light the fragment sends towards the camera, already weighted by its coverage: a L for the
+//                          first fragment above, C L for the surface.
+// The module derives the rest (the weights 1 - Q, the optical depths) itself. One fragment alone composites to
+// premultipliedRadiance + Q times the background. A provider tests its fragments against its own opaque depth before calling
+// these.
 
 #include "OitShaders/include/avboitCommon.hlsli"
 
@@ -90,18 +97,19 @@ void OitWriteOccupancy(uint2 lowPixel, float linearDepth)
     }
 }
 
-void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, float3 transmissionTint, float lowResolutionPixelCoverage)
+void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float3 through, float share)
 {
     const AvboitParams config = AvboitLoadParams();
     const float sliceCoordinate = ComputeDepthSliceCoordinate(config, linearDepth);
     const uint sliceIndex0 = min((uint)floor(sliceCoordinate), config.sliceCount - 1u);
     const uint sliceIndex1 = min(sliceIndex0 + 1u, config.sliceCount - 1u);
 
-    const float opticalDepth = -log(max(1.0f - opacity, 1.0e-4f)) * lowResolutionPixelCoverage;
+    const float3 channelOpticalDepth = OitOpticalDepth(through) * share;
+    const float opticalDepth = (channelOpticalDepth.r + channelOpticalDepth.g + channelOpticalDepth.b) / 3.0f;
     const float sliceWeight1 = saturate(sliceCoordinate - (float)sliceIndex0);
     const float sliceWeight0 = 1.0f - sliceWeight1;
 
-    const bool useChromaticExtinction = UsesChromaticTransmittance(transmissionTint);
+    const bool useChromaticExtinction = UsesChromaticTransmittance(through);
     const float opticalDepth0 = opticalDepth * sliceWeight0;
     const float opticalDepth1 = opticalDepth * sliceWeight1;
 
@@ -134,8 +142,8 @@ void OitCaptureExtinction(uint2 lowPixel, float linearDepth, float opacity, floa
         return;
     }
 
-    const float3 chromaticOpticalDepth0 = ComputeChromaticExtinctionOpticalDepth(opticalDepth0, transmissionTint);
-    const float3 chromaticOpticalDepth1 = ComputeChromaticExtinctionOpticalDepth(opticalDepth1, transmissionTint);
+    const float3 chromaticOpticalDepth0 = channelOpticalDepth * sliceWeight0;
+    const float3 chromaticOpticalDepth1 = channelOpticalDepth * sliceWeight1;
     uint4 quantizedChromaticExtinction0 = uint4(
         (uint)round(chromaticOpticalDepth0.r * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
         (uint)round(chromaticOpticalDepth0.g * AVBOIT_EXTINCTION_QUANTIZATION_SCALE),
@@ -205,21 +213,20 @@ bool OitShadeTransmittance(uint2 pixel, float linearDepth, out float3 transmitta
     return max(transmittance.r, max(transmittance.g, transmittance.b)) > max(config.zeroTransmittanceThreshold, 1.0e-4f);
 }
 
-void OitShadeOutputs(float opacity, float3 transmissionTint, float3 transmittance, float3 radiance,
+void OitShadeOutputs(float3 through, float3 premultipliedRadiance, float3 transmittance,
     out float4 accumulation, out float4 normalization, out float4 shadingExtinction)
 {
-    const float3 weight = opacity * transmittance;
-    const float scalarOpticalDepth = -log(max(1.0f - opacity, 1.0e-4f));
-    const float3 shadingOpticalDepth = UsesChromaticTransmittance(transmissionTint)
-        ? ComputeChromaticExtinctionOpticalDepth(scalarOpticalDepth, transmissionTint)
-        : scalarOpticalDepth.xxx;
-    accumulation = float4(radiance * weight, 0.0f);
-    normalization = float4(weight, 0.0f);
+    // Each channel's weight is the fragment's 1 - Q times the transmittance in front of it. The resolve divides the
+    // accumulation by the weights' sum and scales by 1 - the residual, so one fragment alone gives premultipliedRadiance.
+    const float3 opticalDepth = OitOpticalDepth(through);
+    const float3 opacity = 1.0f.xxx - exp(-opticalDepth);
+    accumulation = float4(premultipliedRadiance * transmittance, 0.0f);
+    normalization = float4(opacity * transmittance, 0.0f);
     // The fragment's whole optical depth, not scaled by the transmittance in front of it: the resolve's residual exp(-sum) is the
-    // product of every fragment's 1 - opacity whatever their order, and with weights opacity x transmittance in front the
-    // weights sum to exactly 1 - that product, so the resolve is Porter-Duff over (BF-24). Scaled by the transmittance, a back
-    // surface counted only its visible share, and a pixel behind two sheets showed more background than their opacities pass.
-    shadingExtinction = float4(shadingOpticalDepth, 0.0f);
+    // product of every fragment's Q whatever their order, and with weights (1 - Q) x transmittance in front the weights sum to
+    // exactly 1 - that product, so the resolve is Porter-Duff over (BF-24). Scaled by the transmittance, a back surface counted
+    // only its visible share, and a pixel behind two sheets showed more background than their opacities pass.
+    shadingExtinction = float4(opticalDepth, 0.0f);
 }
 
 #endif // OIT_FRAGMENT_HLSLI
