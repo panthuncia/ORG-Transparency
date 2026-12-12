@@ -35,7 +35,7 @@ depth) to its own with `org::ModuleBindings`.
 The module knows nothing of the application's materials or lighting. A provider shades its fragments however it likes and
 hands the module plain values: linear depth, the per-channel throughput Q (the share of light passing straight through) and
 the radiance premultiplied by coverage. The module derives its weights and optical depths from Q (`oitFragment.hlsli` states the
-contract). CLod asks its host for these through its own `clod.material.shade.v2`.
+contract). CLod asks its host for these through its own `clod.material.shade`.
 
 ## Shaders
 
@@ -47,15 +47,15 @@ debug interface. The staged layout:
 | Staged at | Contents |
 |---|---|
 | `<dir>/` | the screen-space shaders, which pipelines name `OitShaders/<file>` |
-| `<dir>/include/` | the provider-facing shaders: the AVBOIT types and helpers, and oit.fragment.v3 (`oitFragment.hlsli`) |
+| `<dir>/include/` | the provider-facing shaders: the AVBOIT types and helpers, and oit.fragment (`oitFragment.hlsli`) |
 | `<dir>/OIT/RootConstants/` | the early depth's constant header, which its pass shares with its shader |
 | `<dir>/samples/` | the sample provider's shader |
 
 Every shader reads the module's resources by name (the module ABI, `ORGModuleServices/Modules/orgModuleAbi.hlsli`), so no
-pass passes a descriptor index. oit.fragment.v3 is what a provider's fragments call in each phase: `OitWriteOccupancy`,
+pass passes a descriptor index. oit.fragment is what a provider's fragments call in each phase: `OitWriteOccupancy`,
 `OitCaptureExtinction`, `OitShadeTransmittance`, `OitShadeOutputs`, plus `OitRenderSize`, `OitLowResolutionSize` and
-`OitPrimaryCamera` for a provider without a camera of its own. A provider defines `OIT_FRAGMENT_EXPECTED_VERSION` (3) before it
-includes `oitFragment.hlsli`; a provider written for another version fails to compile.
+`OitPrimaryCamera` for a provider without a camera of its own. The contract carries no version: it changes in place with its
+providers, and a change of meaning changes a signature, so a provider written for the old meaning fails to compile.
 
 The host implements one HLSL interface: `OitHost/oit_debug.hlsli` (oit.debug), `OitHostWriteDebugValue(uint2 pixel, float
 value)`, through which the integration writes the active AVBOIT debug view.

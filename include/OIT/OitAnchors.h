@@ -5,7 +5,7 @@
 // The transparency module's phases, as the passes that bound them (OitAvboitExtension). A geometry provider places each of its
 // transparent raster passes between a phase's begin and end (org::ExternalInsertPoint::Between), and declares the phase's
 // resources with oit::DeclarePhase (OitPhase.h):
-// - occupancy: the provider's fragments call OitWriteOccupancy (oit.fragment.v3);
+// - occupancy: the provider's fragments call OitWriteOccupancy (oit.fragment);
 // - capture: they call OitCaptureExtinction;
 // - shade: they shade themselves however the provider does, then call OitShadeTransmittance and OitShadeOutputs into
 //   Accumulation, Normalization and ShadingExtinction.
