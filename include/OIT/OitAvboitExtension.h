@@ -10,6 +10,7 @@
 #include <DirectXMath.h>
 
 #include "Interfaces/IResourceProvider.h"
+#include "Render/RenderGraph/ModuleBindings.h"
 #include "Render/RenderGraph/RenderGraphExtension.h"
 #include <OIT/OitFrame.h>
 
@@ -28,10 +29,12 @@ inline constexpr std::string_view kShaderPrefix = "OitShaders/";
 // under it, and the host registers it for the folder its implementations are in.
 inline constexpr std::string_view kHostShaderPrefix = "OitHost/";
 
-// What the AVBOIT extension keeps across graph builds when its host holds it (OitAvboitOptions::persistent): the adaptive fit's
-// state and the depth bounds its update reads. The fit is temporal (each frame's layout comes from the frames before), so a new
-// graph (a setting, a capture's readback passes) continues it instead of starting over from the camera's whole depth range,
-// which for a few frames composited close surfaces unordered again (BF-24). The extension fills the buffers on its first build.
+// What the AVBOIT extension keeps across graph builds, as its kept state (RenderGraph::KeptState, under its registration id): the
+// adaptive fit's state and the depth bounds its update reads. The fit is temporal (each frame's layout comes from the frames
+// before), so a new graph (a setting, a capture's readback passes) continues it instead of starting over from the camera's whole
+// depth range, which for a few frames composited close surfaces unordered again (BF-24). The extension makes the buffers on its
+// first build. A host made by GraphHost keeps them until it drops the extension's kept state (GraphHost::DropKeptState); a graph
+// made alone keeps them for its own life.
 struct OitAvboitPersistentState {
     std::shared_ptr<org::Buffer> fitState;
     std::shared_ptr<org::Buffer> depthBounds;
@@ -58,13 +61,11 @@ struct OitAvboitOptions {
     org::ExternalInsertPoint compositeInsertPoint;
     // Called once per resource the extension makes, for the host's diagnostics directory. Optional.
     std::function<void(const std::shared_ptr<org::Resource>&)> publishDiagnostic;
-    // What the extension keeps across graph builds (OitAvboitPersistentState). Optional: without it each build starts the fit
-    // over.
-    std::shared_ptr<OitAvboitPersistentState> persistent;
 };
 
-// The transparency module's AVBOIT extension ("Oit"): the AVBOIT resources, of which it provides the frame, the slice layout,
-// the depth warp and the phase textures to the graph by oit::res names (OitResourceNames.h), and the screen-space passes around
+// The transparency module's AVBOIT extension ("Oit"): the AVBOIT resources, of which it exports the frame, the slice layout,
+// the depth warp and the phase textures by oit::res names (OitResourceNames.h; its manifest's exports, which the graph registers
+// it as the provider of), and the screen-space passes around
 // a geometry provider's transparent raster: setup and adaptive fit, then (after the provider's occupancy raster) the occupancy
 // histogram, fit update, depth warp, occupancy remap and sparse clear, then (after the provider's capture raster)
 // transmittance integration and the early depth, then (after the provider's shading raster) the resolve into the host's
@@ -75,6 +76,7 @@ public:
     explicit OitAvboitExtension(OitAvboitOptions options);
     ~OitAvboitExtension() override;
 
+    const org::ModuleManifest* GetManifest() const override;
     void PrepareForBuild(org::RenderGraph& rg) override;
     void GatherStructuralPasses(org::RenderGraph& rg, std::vector<org::ExternalPassDesc>& outPasses) override;
     std::shared_ptr<org::Resource> ProvideResource(org::ResourceIdentifier const& key) override;
@@ -82,6 +84,8 @@ public:
 
 private:
     void InitializeResources();
+    // The fit state and depth bounds, from the kept state: made on the first build, then the same buffers in every build.
+    void TakeKeptState(org::RenderGraph& rg);
     void TagResourceUsages();
 
     OitAvboitOptions m_options;
@@ -95,6 +99,7 @@ private:
     std::shared_ptr<org::Buffer> m_occupancyHistogramBuffer;
     std::shared_ptr<org::Buffer> m_fitStateBuffer;
     std::shared_ptr<org::Buffer> m_depthBoundsBuffer;
+    std::shared_ptr<OitAvboitPersistentState> m_kept;
     std::shared_ptr<org::Buffer> m_earlyDepthTileCommandsBuffer;
     std::shared_ptr<org::Buffer> m_earlyDepthTileCountBuffer;
     std::shared_ptr<org::PixelBuffer> m_occupancyTexture;

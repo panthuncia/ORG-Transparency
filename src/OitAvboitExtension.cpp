@@ -242,16 +242,7 @@ void OitAvboitExtension::InitializeResources()
     m_sliceLayoutBuffer = structured(1, sizeof(AvboitSliceLayout), false, "AVBOIT Slice Layout");
     m_occupancyHistogramBuffer = structured(AvboitDefaultVirtualSliceCount, sizeof(uint32_t), false, "AVBOIT Occupancy Histogram");
     m_depthWarpLUTBuffer = structured(AvboitDepthWarpLUTResolution, sizeof(AvboitDepthWarpLUTEntry), false, "AVBOIT Depth Warp LUT");
-    // Kept across builds when the host holds them (OitAvboitPersistentState).
-    auto* persistent = m_options.persistent.get();
-    if (persistent && persistent->fitState) m_fitStateBuffer = persistent->fitState;
-    else m_fitStateBuffer = structured(1, sizeof(AvboitFitState), false, "AVBOIT Adaptive Fit State");
-    if (persistent && persistent->depthBounds) m_depthBoundsBuffer = persistent->depthBounds;
-    else m_depthBoundsBuffer = structured(2, sizeof(uint32_t), false, "AVBOIT Depth Bounds");
-    if (persistent) {
-        persistent->fitState = m_fitStateBuffer;
-        persistent->depthBounds = m_depthBoundsBuffer;
-    }
+    // The fit state and depth bounds are kept state: TakeKeptState, when the graph is built.
     m_earlyDepthTileCommandsBuffer = structured(1, sizeof(AvboitEarlyDepthTileIndirectCommand), true, "AVBOIT Early Depth Tile Commands");
     m_earlyDepthTileCountBuffer = structured(1, sizeof(uint32_t), true, "AVBOIT Early Depth Tile Count");
 
@@ -267,6 +258,23 @@ void OitAvboitExtension::InitializeResources()
     m_earlyDepthTexture = texture(CreateAVBOITEarlyDepthDescription(m_renderSize), "AVBOIT Early Depth");
 }
 
+void OitAvboitExtension::TakeKeptState(org::RenderGraph& rg)
+{
+    m_kept = rg.KeptState<OitAvboitPersistentState>(*this);
+    const auto structured = [this](uint32_t count, uint32_t stride, const char* name) {
+        auto buffer = CreateAliasedUnmaterializedStructuredBuffer(count, stride, true, false, false, false);
+        buffer->SetName(std::string(name));
+        if (m_options.publishDiagnostic) m_options.publishDiagnostic(buffer);
+        return buffer;
+    };
+    if (!m_kept->fitState) m_kept->fitState = structured(1, sizeof(AvboitFitState), "AVBOIT Adaptive Fit State");
+    if (!m_kept->depthBounds) m_kept->depthBounds = structured(2, sizeof(uint32_t), "AVBOIT Depth Bounds");
+    m_fitStateBuffer = m_kept->fitState;
+    m_depthBoundsBuffer = m_kept->depthBounds;
+    org::memory::SetResourceUsageHint(*m_fitStateBuffer, std::string("Transparency AVBOIT adaptive fit state"));
+    org::memory::SetResourceUsageHint(*m_depthBoundsBuffer, std::string("Transparency AVBOIT adaptive fit state"));
+}
+
 void OitAvboitExtension::TagResourceUsages()
 {
     const auto tag = [](const auto& resource, std::string_view usage) {
@@ -276,8 +284,6 @@ void OitAvboitExtension::TagResourceUsages()
     tag(m_sliceLayoutBuffer, "Transparency AVBOIT adaptive fit state");
     tag(m_occupancyHistogramBuffer, "Transparency AVBOIT adaptive histogram");
     tag(m_depthWarpLUTBuffer, "Transparency AVBOIT depth warp LUT");
-    tag(m_fitStateBuffer, "Transparency AVBOIT adaptive fit state");
-    tag(m_depthBoundsBuffer, "Transparency AVBOIT adaptive fit state");
     tag(m_earlyDepthTileCommandsBuffer, "Transparency AVBOIT early depth");
     tag(m_earlyDepthTileCountBuffer, "Transparency AVBOIT early depth");
     for (const auto& texture : {m_occupancyTexture, m_occupancySliceMaskTexture, m_extinctionTexture, m_chromaticExtinctionTexture,
@@ -287,9 +293,33 @@ void OitAvboitExtension::TagResourceUsages()
     tag(m_earlyDepthTexture, "Transparency AVBOIT early depth");
 }
 
+const org::ModuleManifest* OitAvboitExtension::GetManifest() const
+{
+    // What the module makes. The graph registers the extension as their provider after PrepareForBuild.
+    static const org::ModuleManifest manifest = [] {
+        org::ModuleManifest made;
+        made.module = "Oit";
+        const auto add = [&](std::string_view name, org::ResourceKind kind, org::ResourceLifetime lifetime) {
+            made.exports.push_back({ std::string(name), kind, lifetime });
+        };
+        using org::ResourceKind;
+        using org::ResourceLifetime;
+        add(res::Frame, ResourceKind::Buffer, ResourceLifetime::Frame);
+        add(res::SliceLayout, ResourceKind::Buffer, ResourceLifetime::Frame);
+        add(res::DepthWarpLUT, ResourceKind::Buffer, ResourceLifetime::Frame);
+        add(res::DepthBounds, ResourceKind::Buffer, ResourceLifetime::Persistent);
+        for (const auto name : { res::Occupancy, res::OccupancySliceMask, res::Extinction, res::ChromaticExtinction,
+                 res::IntegratedTransmittance, res::ZeroTransmittanceSlice, res::Accumulation, res::Normalization,
+                 res::ShadingExtinction, res::EarlyDepth })
+            add(name, ResourceKind::Texture, ResourceLifetime::Frame);
+        return made;
+    }();
+    return &manifest;
+}
+
 void OitAvboitExtension::PrepareForBuild(org::RenderGraph& rg)
 {
-    rg.RegisterProvider(this);
+    TakeKeptState(rg);
 }
 
 std::shared_ptr<org::Resource> OitAvboitExtension::ProvideResource(org::ResourceIdentifier const& key)
@@ -358,7 +388,7 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
         std::make_shared<AvboitSetupPass>(
             m_frameBuffer,
             m_fitStateBuffer,
-            m_options.persistent ? m_options.persistent->fitStateInitialized : std::make_shared<bool>(false),
+            m_kept->fitStateInitialized,
             AvboitSetupPass::Targets{
                 m_occupancyTexture, m_occupancySliceMaskTexture, m_integratedTransmittanceTexture, m_zeroTransmittanceSliceTexture,
                 m_accumulationTexture, m_normalizationTexture, m_shadingExtinctionTexture},
