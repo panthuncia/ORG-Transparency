@@ -35,9 +35,12 @@ std::shared_ptr<org::Buffer> CreateAliasedUnmaterializedStructuredBuffer(
     bool createNonShaderVisibleUAV = false,
     bool allowAlias = true)
 {
+    // Aliased: written before it is read every frame. Otherwise the adaptive fit reads it in a later frame.
+    const bool aliased = allowAlias && unorderedAccess;
     auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(
+        aliased ? rhi::ContentLifetime::Transient : rhi::ContentLifetime::Persistent,
         numElements, elementSize, unorderedAccess, unorderedAccessCounter, createNonShaderVisibleUAV, rhi::HeapType::DeviceLocal);
-    buffer->SetAllowAlias(allowAlias && unorderedAccess);
+    buffer->SetAllowAlias(aliased);
     return buffer;
 }
 
@@ -68,6 +71,7 @@ org::TextureDescription CreateAVBOITOccupancyDescription(const DirectX::XMUINT2&
     org::TextureDescription desc;
     const auto lowResolution = GetAVBOITLowResolution(renderResolution);
 
+    desc.contentLifetime = rhi::ContentLifetime::Transient;
     desc.channels = 1;
     desc.format = rhi::Format::R32_Float;
     desc.hasSRV = true;
@@ -136,6 +140,7 @@ org::TextureDescription CreateAVBOITAccumulationDescription(const DirectX::XMUIN
 {
     org::TextureDescription desc;
 
+    desc.contentLifetime = rhi::ContentLifetime::Transient;
     desc.channels = 4;
     desc.format = rhi::Format::R16G16B16A16_Float;
     desc.hasSRV = true;
@@ -165,6 +170,7 @@ org::TextureDescription CreateAVBOITEarlyDepthDescription(const DirectX::XMUINT2
 {
     org::TextureDescription desc;
 
+    desc.contentLifetime = rhi::ContentLifetime::Transient;
     desc.channels = 1;
     desc.format = rhi::Format::R32_Typeless;
     desc.hasSRV = true;
@@ -230,7 +236,7 @@ void OitAvboitExtension::InitializeResources()
 
     // Oit::Frame: a constant buffer the setup pass uploads every frame.
     constexpr uint32_t frameSize = (sizeof(AvboitFrame) + 255u) & ~255u;
-    m_frameBuffer = org::Buffer::CreateShared(rhi::HeapType::DeviceLocal, frameSize, false);
+    m_frameBuffer = org::Buffer::CreateShared(rhi::ContentLifetime::Persistent, rhi::HeapType::DeviceLocal, frameSize, false);
     org::BufferBase::DescriptorRequirements frameViews{};
     frameViews.createCBV = true;
     frameViews.cbvDesc = { .byteOffset = 0, .byteSize = frameSize };
