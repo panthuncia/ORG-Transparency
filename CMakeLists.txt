@@ -20,16 +20,21 @@ cmake_minimum_required(VERSION 3.21)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(ORGTransparency LANGUAGES C CXX)
     enable_testing()
-    # Standalone, OpenRenderGraph and ORGModuleServices come from source trees (the repository's submodules by default).
-    set(ORGTRANSPARENCY_OPENRENDERGRAPH_DIR "${CMAKE_CURRENT_LIST_DIR}/external/OpenRenderGraph" CACHE PATH "OpenRenderGraph source tree")
-    set(ORGTRANSPARENCY_MODULE_SERVICES_DIR "${CMAKE_CURRENT_LIST_DIR}/external/ORGModuleServices" CACHE PATH "ORGModuleServices source tree")
-    if(NOT TARGET OpenRenderGraph::OpenRenderGraph)
-        add_subdirectory("${ORGTRANSPARENCY_OPENRENDERGRAPH_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/OpenRenderGraph")
-    endif()
-    if(NOT TARGET ORGModuleServices::ORGModuleServices)
-        add_subdirectory("${ORGTRANSPARENCY_MODULE_SERVICES_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/ORGModuleServices")
-    endif()
 endif()
+
+# OpenRenderGraph and ORGModuleServices: the host's targets, or the source trees ORG_OPENRENDERGRAPH_DIR and ORG_MODULE_SERVICES_DIR
+# name (the same two variables for every ORG module).
+if(NOT TARGET ORGModuleServices::ORGModuleServices)
+    set(ORG_MODULE_SERVICES_DIR "" CACHE PATH "ORGModuleServices source tree")
+    if(NOT EXISTS "${ORG_MODULE_SERVICES_DIR}/cmake/OrgModule.cmake")
+        message(FATAL_ERROR "ORGTransparency needs ORGModuleServices, and there is no target ORGModuleServices::ORGModuleServices. Either add "
+            "OpenRenderGraph and ORGModuleServices to the build before ORGTransparency, or set ORG_MODULE_SERVICES_DIR to its source tree "
+            "(https://github.com/panthuncia/ORGModuleServices); it is \"${ORG_MODULE_SERVICES_DIR}\".")
+    endif()
+    set(ORG_MODULE_SERVICES_CMAKE_DIR "${ORG_MODULE_SERVICES_DIR}/cmake")
+endif()
+include("${ORG_MODULE_SERVICES_CMAKE_DIR}/OrgModule.cmake")
+org_module_dependencies(ORGTransparency)
 
 add_library(ORGTransparencyContract INTERFACE)
 add_library(ORGTransparency::Contract ALIAS ORGTransparencyContract)
@@ -108,39 +113,19 @@ target_sources(OitAvboit PRIVATE ${OIT_SHADER_FILES} ${OIT_SHADER_INCLUDE_FILES}
 target_sources(OitSamples PRIVATE ${OIT_SAMPLE_SHADER_FILES})
 set_source_files_properties(${OIT_SHADER_FILES} ${OIT_SHADER_INCLUDE_FILES} ${OIT_SAMPLE_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY ON)
 
-# Global properties, because hosts call oit_stage_module_shaders from their own directories.
-set(_oitShaderLists OIT_SHADER_FILES OIT_SHADER_INCLUDE_FILES OIT_SHADER_ROOT_CONSTANT_HEADERS OIT_SAMPLE_SHADER_FILES
-    OIT_SAMPLE_ROOT_CONSTANT_HEADERS)
-foreach(_oitList IN LISTS _oitShaderLists)
-    set_property(GLOBAL PROPERTY ${_oitList} ${${_oitList}})
-endforeach()
+org_module_shader_files(Oit "" ${OIT_SHADER_FILES})
+org_module_shader_files(Oit "include" ${OIT_SHADER_INCLUDE_FILES})
+org_module_shader_files(Oit "OIT/RootConstants" ${OIT_SHADER_ROOT_CONSTANT_HEADERS})
+org_module_shader_files(Oit "samples" ${OIT_SAMPLE_SHADER_FILES})
+org_module_shader_files(Oit "OIT/Samples" ${OIT_SAMPLE_ROOT_CONSTANT_HEADERS})
 
 # oit_stage_module_shaders(<target> <stage dir>): stages the shaders into <stage dir> before <target> builds.
 function(oit_stage_module_shaders target stage_dir)
-    foreach(_oitList OIT_SHADER_FILES OIT_SHADER_INCLUDE_FILES OIT_SHADER_ROOT_CONSTANT_HEADERS OIT_SAMPLE_SHADER_FILES
-        OIT_SAMPLE_ROOT_CONSTANT_HEADERS)
-        get_property(${_oitList} GLOBAL PROPERTY ${_oitList})
-    endforeach()
-    string(MAKE_C_IDENTIFIER "${target}" _id)
-    set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/${_id}_OitShaders.stamp")
-    add_custom_command(
-        OUTPUT "${_stamp}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${stage_dir}/include" "${stage_dir}/OIT/RootConstants" "${stage_dir}/samples"
-            "${stage_dir}/OIT/Samples"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${OIT_SHADER_FILES} "${stage_dir}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${OIT_SHADER_INCLUDE_FILES} "${stage_dir}/include"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${OIT_SHADER_ROOT_CONSTANT_HEADERS} "${stage_dir}/OIT/RootConstants"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${OIT_SAMPLE_SHADER_FILES} "${stage_dir}/samples"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${OIT_SAMPLE_ROOT_CONSTANT_HEADERS} "${stage_dir}/OIT/Samples"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${_stamp}"
-        DEPENDS ${OIT_SHADER_FILES} ${OIT_SHADER_INCLUDE_FILES} ${OIT_SHADER_ROOT_CONSTANT_HEADERS} ${OIT_SAMPLE_SHADER_FILES}
-            ${OIT_SAMPLE_ROOT_CONSTANT_HEADERS}
-        COMMENT "Staging the transparency module's shaders for ${target}"
-        VERBATIM)
-    add_custom_target(${_id}_OitShaders DEPENDS "${_stamp}")
-    add_dependencies(${target} ${_id}_OitShaders)
+    org_module_stage_shaders(Oit "${target}" "${stage_dir}")
 endfunction()
 
-# The boundary: nothing here includes a host's or a geometry provider's headers, or names a host resource.
-add_test(NAME OitModuleBoundaryAudit
-    COMMAND "${CMAKE_COMMAND}" "-DOIT_MODULE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/OitModuleBoundaryAudit.cmake")
+# The boundary: nothing here includes a host's or another module's headers, or names a host resource.
+org_module_switch(ORGTRANSPARENCY_BUILD_TESTS "Build ORGTransparency's tests")
+if(ORGTRANSPARENCY_BUILD_TESTS)
+    org_module_boundary_audit(OitModuleBoundaryAudit INCLUDE_PREFIX ORGTransparency/ SHADER_PREFIXES OitShaders/ ORGModuleServices/ OitHost/oit_)
+endif()
