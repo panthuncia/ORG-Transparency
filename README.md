@@ -3,12 +3,12 @@
 Order-independent transparency for OpenRenderGraph hosts: adaptive volumetric order-independent transparency (AVBOIT), around
 the transparent raster of any geometry provider.
 
-- `ORGTransparency::Contract` (header-only, `include/OIT/`): what a geometry provider draws its transparent fragments through.
+- `ORGTransparency::Contract` (header-only, `include/ORGTransparency/`): what a geometry provider draws its transparent fragments through.
   - the phases its raster passes go between (`OitAnchors.h`);
   - the module's resources by name, and the host resources the module imports (`OitResourceNames.h`);
   - the debug views (`OitDebugViews.h`);
   - the AVBOIT GPU layouts (`OitAvboitTypes.h`).
-- `ORGTransparency::Avboit`: the AVBOIT graph extension (`OIT/OitAvboitExtension.h`). It owns the module's resources and
+- `ORGTransparency::Avboit`: the AVBOIT graph extension (`ORGTransparency/OitAvboitExtension.h`). It owns the module's resources and
   provides 14 of them by name: `Oit::Frame`, `Oit::SliceLayout`, `Oit::DepthWarpLUT`, `Oit::DepthBounds` (the transparent
   fragments' depth range, from which the adaptive fit makes the next frame's slice domain) and the phase textures. Its internal
   buffers (the occupancy histogram, the fit state, the early depth's tile list) stay its own; a host that passes
@@ -18,7 +18,7 @@ the transparent raster of any geometry provider.
   - `OitPhase.h`: `oit::DeclarePhase(builder, oit::Phase)`, what a provider's raster pass declares to draw in a phase;
   - `OitFrame.h`: `oit::Frame`, the frame the host carries in each frame's host data (the primary camera and the active debug
     view; `ORGModuleServices/Modules/HostFrame.h`).
-- `ORGTransparency::Samples`: a provider that is not CLod (`OIT/Samples/OitSampleSpheres.h`), a ring of ray-traced glass
+- `ORGTransparency::Samples`: a provider that is not CLod (`ORGTransparency/Samples/OitSampleSpheres.h`), a ring of ray-traced glass
   spheres drawn only through the contract.
 
 The host gives the extension, through `OitAvboitOptions`:

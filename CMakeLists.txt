@@ -2,14 +2,14 @@
 # ORG-Transparency repository: it builds as a subdirectory of a host (BasicRenderer adds it) or on its own.
 #
 # Targets:
-#   ORGTransparency::Contract   (INTERFACE) what a geometry provider draws its transparent fragments through (include/OIT/):
+#   ORGTransparency::Contract   (INTERFACE) what a geometry provider draws its transparent fragments through (include/ORGTransparency/):
 #                               the phases its raster passes go between (OitAnchors.h), the resources it declares by name and
 #                               the host resources the module imports (OitResourceNames.h), the debug views
 #                               (OitDebugViews.h) and the AVBOIT GPU layouts (OitAvboitTypes.h). Standard library only.
-#   ORGTransparency::Avboit     the AVBOIT extension (OIT/OitAvboitExtension.h): its resources, and the screen-space passes
+#   ORGTransparency::Avboit     the AVBOIT extension (ORGTransparency/OitAvboitExtension.h): its resources, and the screen-space passes
 #                               around a provider's transparent raster (src/AVBOIT); what a provider's raster pass declares per
-#                               phase (OIT/OitPhase.h), and the frame the host gives it (OIT/OitFrame.h).
-#   ORGTransparency::Samples    a sample provider that is not CLod (OIT/Samples/OitSampleSpheres.h).
+#                               phase (ORGTransparency/OitPhase.h), and the frame the host gives it (ORGTransparency/OitFrame.h).
+#   ORGTransparency::Samples    a sample provider that is not CLod (ORGTransparency/Samples/OitSampleSpheres.h).
 #
 # The module names nothing of a host or a geometry provider (OitModuleBoundaryAudit): its C++ includes OpenRenderGraph,
 # ORGModuleServices and its own headers; its shaders include each other, the module ABI (ORGModuleServices/) and the host's
@@ -37,22 +37,22 @@ target_sources(ORGTransparencyContract INTERFACE
     FILE_SET HEADERS
     BASE_DIRS "${CMAKE_CURRENT_LIST_DIR}/include"
     FILES
-        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitAnchors.h"
-        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitAvboitTypes.h"
-        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitDebugViews.h"
-        "${CMAKE_CURRENT_LIST_DIR}/include/OIT/OitResourceNames.h")
+        "${CMAKE_CURRENT_LIST_DIR}/include/ORGTransparency/OitAnchors.h"
+        "${CMAKE_CURRENT_LIST_DIR}/include/ORGTransparency/OitAvboitTypes.h"
+        "${CMAKE_CURRENT_LIST_DIR}/include/ORGTransparency/OitDebugViews.h"
+        "${CMAKE_CURRENT_LIST_DIR}/include/ORGTransparency/OitResourceNames.h")
 target_include_directories(ORGTransparencyContract INTERFACE "${CMAKE_CURRENT_LIST_DIR}/include")
 target_compile_features(ORGTransparencyContract INTERFACE cxx_std_17)
 
-# The pass constant header (the early depth's indirect constants), shared by the passes (C++, through OIT/OitRootConstants.h) and the shaders.
+# The pass constant header (the early depth's indirect constants), shared by the passes (C++, through ORGTransparency/OitRootConstants.h) and the shaders.
 set(OIT_SHADER_ROOT_CONSTANT_HEADERS
-    "${CMAKE_CURRENT_LIST_DIR}/include/OIT/RootConstants/avboitEarlyDepthRootConstants.h")
+    "${CMAKE_CURRENT_LIST_DIR}/include/ORGTransparency/RootConstants/avboitEarlyDepthRootConstants.h")
 
 add_library(OitAvboit STATIC
-    include/OIT/OitAvboitExtension.h
-    include/OIT/OitFrame.h
-    include/OIT/OitPhase.h
-    include/OIT/OitRootConstants.h
+    include/ORGTransparency/OitAvboitExtension.h
+    include/ORGTransparency/OitFrame.h
+    include/ORGTransparency/OitPhase.h
+    include/ORGTransparency/OitRootConstants.h
     ${OIT_SHADER_ROOT_CONSTANT_HEADERS}
     src/OitAvboitExtension.cpp
     src/AVBOIT/AVBOITComputePass.cpp
@@ -70,8 +70,8 @@ if(MSVC)
 endif()
 
 add_library(OitSamples STATIC
-    samples/include/OIT/Samples/OitSampleSpheres.h
-    samples/include/OIT/Samples/oitSampleSpheresRootConstants.h
+    samples/include/ORGTransparency/Samples/OitSampleSpheres.h
+    samples/include/ORGTransparency/Samples/oitSampleSpheresRootConstants.h
     samples/src/OitSampleSpheres.cpp)
 add_library(ORGTransparency::Samples ALIAS OitSamples)
 set_target_properties(OitSamples PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -86,7 +86,7 @@ endif()
 #   <dir>/                      the AVBOIT screen-space shaders (shaders/*.hlsl; pipelines name them OitShaders/<file>)
 #   <dir>/include/              the provider-facing shaders: the AVBOIT types, the helpers that read the module's resources
 #                               by name, and oit.fragment (oitFragment.hlsli)
-#   <dir>/OIT/RootConstants/    the pass constant header (include/OIT/RootConstants)
+#   <dir>/OIT/RootConstants/    the pass constant header (include/ORGTransparency/RootConstants)
 #   <dir>/samples/              the sample provider's shader, <dir>/OIT/Samples/ its constant header
 set(OIT_SHADER_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/AVBOITAdaptiveFit.hlsl"
@@ -103,7 +103,7 @@ set(OIT_SHADER_INCLUDE_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/avboitTypes.hlsli"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/oitFragment.hlsli")
 set(OIT_SAMPLE_SHADER_FILES "${CMAKE_CURRENT_LIST_DIR}/samples/shaders/oitSampleSpheres.hlsl")
-set(OIT_SAMPLE_ROOT_CONSTANT_HEADERS "${CMAKE_CURRENT_LIST_DIR}/samples/include/OIT/Samples/oitSampleSpheresRootConstants.h")
+set(OIT_SAMPLE_ROOT_CONSTANT_HEADERS "${CMAKE_CURRENT_LIST_DIR}/samples/include/ORGTransparency/Samples/oitSampleSpheresRootConstants.h")
 target_sources(OitAvboit PRIVATE ${OIT_SHADER_FILES} ${OIT_SHADER_INCLUDE_FILES})
 target_sources(OitSamples PRIVATE ${OIT_SAMPLE_SHADER_FILES})
 set_source_files_properties(${OIT_SHADER_FILES} ${OIT_SHADER_INCLUDE_FILES} ${OIT_SAMPLE_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY ON)

@@ -4,7 +4,7 @@
 
 // The host resources the transparency module imports, by logical name: the host binds each to its own resource (BasicRenderer:
 // MakeBrOitBindings), and the transparency shaders read them by the same name (ResourceDescriptorIndex(OitIn::HDRColor)).
-namespace oit::in {
+namespace org::oit::in {
 
 	// The lit HDR colour the resolve composites the transparent layer into (read and written).
 	inline constexpr std::string_view HDRColor = "OitIn::HDRColor";
@@ -14,12 +14,12 @@ namespace oit::in {
 	// that test their fragments against it with this slot read it (the sample provider).
 	inline constexpr std::string_view LinearDepth = "OitIn::LinearDepth";
 
-} // namespace oit::in
+} // namespace org::oit::in
 
 // The transparency module's resources (AVBOIT), by the names its extension provides them under (OitAvboitExtension). A geometry
-// provider's transparent raster declares the ones of its phase with oit::DeclarePhase (OitPhase.h), and its fragments read
+// provider's transparent raster declares the ones of its phase with org::oit::DeclarePhase (OitPhase.h), and its fragments read
 // them by these names through oit.fragment.
-namespace oit::res {
+namespace org::oit::res {
 
 	// The frame's constants (AvboitFrame, a constant buffer the setup pass writes from the host's posted frame).
 	inline constexpr std::string_view Frame = "Oit::Frame";
@@ -47,4 +47,4 @@ namespace oit::res {
 	inline constexpr std::string_view ShadingExtinction = "Oit::ShadingExtinction";
 	inline constexpr std::string_view EarlyDepth = "Oit::EarlyDepth";
 
-} // namespace oit::res
+} // namespace org::oit::res

@@ -1,4 +1,4 @@
-#include <OIT/Samples/OitSampleSpheres.h>
+#include <ORGTransparency/Samples/OitSampleSpheres.h>
 
 #include <array>
 #include <bit>
@@ -12,15 +12,15 @@
 #include "Render/PassBuilders.h"
 #include "Render/RenderGraph/RenderGraph.h"
 #include "RenderPasses/Base/TypedRenderGraphPass.h"
-#include <OIT/OitAnchors.h>
-#include <OIT/OitPhase.h>
-#include <OIT/OitResourceNames.h>
-#include <OIT/OitRootConstants.h>
-#include <OIT/Samples/oitSampleSpheresRootConstants.h>
+#include <ORGTransparency/OitAnchors.h>
+#include <ORGTransparency/OitPhase.h>
+#include <ORGTransparency/OitResourceNames.h>
+#include <ORGTransparency/OitRootConstants.h>
+#include <ORGTransparency/Samples/oitSampleSpheresRootConstants.h>
 
 namespace {
 
-    using OitSamplePhase = oit::Phase;
+    using OitSamplePhase = org::oit::Phase;
 
     struct OitSampleSpheresBindings {
         org::modules::ModulePipeline pipeline;
@@ -43,9 +43,9 @@ namespace {
 
         OitSampleSpheresBindings Declare(org::PassBuilder& builder) {
             OitSampleSpheresBindings bindings;
-            builder.ShaderResource(oit::in::LinearDepth);
+            builder.ShaderResource(org::oit::in::LinearDepth);
 
-            const oit::PhaseDeclaration declared = oit::DeclarePhase(builder, m_phase);
+            const org::oit::PhaseDeclaration declared = org::oit::DeclarePhase(builder, m_phase);
             bindings.size = declared.size;
             bindings.colors = declared.colors;
 
@@ -165,7 +165,7 @@ void OitSampleSpheresExtension::GatherStructuralPasses(org::RenderGraph&, std::v
         desc.At(org::ExternalInsertPoint::Between(std::string(begin), std::string(end)));
         outPasses.push_back(std::move(desc));
     };
-    add("OitSample::SpheresOccupancyPass", OitSamplePhase::Occupancy, oit::kOccupancyBegin, oit::kOccupancyEnd);
-    add("OitSample::SpheresCapturePass", OitSamplePhase::Capture, oit::kCaptureBegin, oit::kCaptureEnd);
-    add("OitSample::SpheresShadePass", OitSamplePhase::Shade, oit::kShadeBegin, oit::kShadeEnd);
+    add("OitSample::SpheresOccupancyPass", OitSamplePhase::Occupancy, org::oit::kOccupancyBegin, org::oit::kOccupancyEnd);
+    add("OitSample::SpheresCapturePass", OitSamplePhase::Capture, org::oit::kCaptureBegin, org::oit::kCaptureEnd);
+    add("OitSample::SpheresShadePass", OitSamplePhase::Shade, org::oit::kShadeBegin, org::oit::kShadeEnd);
 }

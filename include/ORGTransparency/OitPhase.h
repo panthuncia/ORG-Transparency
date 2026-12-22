@@ -5,12 +5,12 @@
 
 #include "Render/PassBuilders.h"
 #include "Resources/GloballyIndexedResource.h"
-#include <OIT/OitResourceNames.h>
+#include <ORGTransparency/OitResourceNames.h>
 
 // What a geometry provider's transparent raster pass declares to draw in one of the transparency module's phases (OitAnchors.h):
 // the phase's resources, with the views oit.fragment reads them through, and the module's frame and slice layout. Header
 // only, on OpenRenderGraph's PassBuilder.
-namespace oit {
+namespace org::oit {
 
 	enum class Phase : uint8_t {
 		Occupancy, // low resolution raster: OitWriteOccupancy
@@ -57,4 +57,4 @@ namespace oit {
 		return declaration;
 	}
 
-} // namespace oit
+} // namespace org::oit

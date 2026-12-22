@@ -4,7 +4,7 @@
 
 // The AVBOIT GPU layouts and defaults, shared by the transparency module's passes and a geometry provider's transparent raster
 // (CLod's, for one). The HLSL twins are shaders/include/avboitTypes.hlsli.
-namespace oit {
+namespace org::oit {
 
 inline constexpr uint32_t AvboitDefaultSliceCount = 16u;
 inline constexpr uint32_t AvboitDefaultVirtualSliceCount = 32u;
@@ -33,7 +33,7 @@ struct alignas(16) AvboitFrame
     uint32_t lowResolutionHeight = 0u;
     uint32_t renderWidth = 0u;
     uint32_t renderHeight = 0u;
-    uint32_t debugView = 0u;  // oit::DebugView
+    uint32_t debugView = 0u;  // org::oit::DebugView
     uint32_t pad0 = 0u;
     float viewNearDepth = 0.0f;
     float viewFarDepth = 0.0f;
@@ -100,4 +100,4 @@ struct AvboitEarlyDepthTileIndirectCommand
 
 static_assert(sizeof(AvboitEarlyDepthTileIndirectCommand) == 28u, "AvboitEarlyDepthTileIndirectCommand size must match HLSL");
 
-} // namespace oit
+} // namespace org::oit

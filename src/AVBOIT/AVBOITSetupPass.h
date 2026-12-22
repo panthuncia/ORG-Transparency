@@ -4,13 +4,13 @@
 #include <vector>
 
 #include "RenderPasses/Base/TypedRenderGraphPass.h"
-#include <OIT/OitAvboitTypes.h>
-#include <OIT/OitFrame.h>
+#include <ORGTransparency/OitAvboitTypes.h>
+#include <ORGTransparency/OitFrame.h>
 
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
 
-namespace oit {
+namespace org::oit {
 
 struct AvboitSetupFrameData {
     std::vector<rhi::ClearValue> targetClears;
@@ -57,4 +57,4 @@ private:
     std::shared_ptr<bool> m_fitStateInitialized;
 };
 
-} // namespace oit
+} // namespace org::oit

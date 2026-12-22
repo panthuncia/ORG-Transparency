@@ -4,13 +4,13 @@
 
 #include <ORGModuleServices/Modules/HostFrame.h>
 #include <ORGModuleServices/Modules/SceneContracts.h>
-#include <OIT/OitDebugViews.h>
+#include <ORGTransparency/OitDebugViews.h>
 
-namespace oit {
+namespace org::oit {
 
 // What the transparency module reads of the host's frame, once per frame (the setup pass writes it into Oit::Frame). The host
 // makes one per frame, when it makes the frame's host data, and carries it there (ORGModuleServices/Modules/HostFrame.h: its
-// IHostExecutionData answers Get<std::shared_ptr<const oit::Frame>>()).
+// IHostExecutionData answers Get<std::shared_ptr<const org::oit::Frame>>()).
 struct Frame {
     // The primary view's camera: its near and far planes bound the depth slices, its projection gives the early depth's
     // hardware depth, and providers without a camera of their own read it (OitPrimaryCamera). Without one, the last frame's
@@ -25,4 +25,4 @@ inline std::shared_ptr<const Frame> ReadFrame(const org::IHostExecutionData* hos
     return org::modules::ReadHostFrame<Frame>(hostData);
 }
 
-} // namespace oit
+} // namespace org::oit

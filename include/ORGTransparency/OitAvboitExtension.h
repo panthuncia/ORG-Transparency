@@ -12,7 +12,7 @@
 #include "Interfaces/IResourceProvider.h"
 #include "Render/RenderGraph/ModuleBindings.h"
 #include "Render/RenderGraph/RenderGraphExtension.h"
-#include <OIT/OitFrame.h>
+#include <ORGTransparency/OitFrame.h>
 
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
@@ -21,7 +21,7 @@ namespace org { class Resource; }
 namespace org::modules { class IModuleHost; }
 namespace org::modules { class IModulePipelineService; }
 
-namespace oit {
+namespace org::oit {
 
 // The prefix the module's shaders are named and included under: its shader root.
 inline constexpr std::string_view kShaderPrefix = "OitShaders/";
@@ -64,13 +64,13 @@ struct OitAvboitOptions {
 };
 
 // The transparency module's AVBOIT extension ("Oit"): the AVBOIT resources, of which it exports the frame, the slice layout,
-// the depth warp and the phase textures by oit::res names (OitResourceNames.h; its manifest's exports, which the graph registers
+// the depth warp and the phase textures by org::oit::res names (OitResourceNames.h; its manifest's exports, which the graph registers
 // it as the provider of), and the screen-space passes around
 // a geometry provider's transparent raster: setup and adaptive fit, then (after the provider's occupancy raster) the occupancy
 // histogram, fit update, depth warp, occupancy remap and sparse clear, then (after the provider's capture raster)
 // transmittance integration and the early depth, then (after the provider's shading raster) the resolve into the host's
 // colour. The phases a provider places its raster passes in are OitAnchors.h's, and it declares their resources with
-// oit::DeclarePhase (OitPhase.h). The host makes a new instance for every graph build.
+// org::oit::DeclarePhase (OitPhase.h). The host makes a new instance for every graph build.
 class OitAvboitExtension final : public org::IRenderGraphExtension, public org::IResourceProvider {
 public:
     explicit OitAvboitExtension(OitAvboitOptions options);
@@ -114,4 +114,4 @@ private:
     std::shared_ptr<org::PixelBuffer> m_earlyDepthTexture;
 };
 
-} // namespace oit
+} // namespace org::oit

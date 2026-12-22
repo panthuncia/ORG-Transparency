@@ -3,7 +3,7 @@
 
 // The transparency module's fragment interface (oit.fragment): what a geometry provider's transparent pixel shaders call in
 // each phase, on plain values, so the provider knows nothing of AVBOIT's volumes and the module nothing of the provider's
-// materials. A provider's pass declares the phase's resources with oit::DeclarePhase (OIT/OitPhase.h); its fragments then
+// materials. A provider's pass declares the phase's resources with oit::DeclarePhase (ORGTransparency/OitPhase.h); its fragments then
 // call:
 //
 //   occupancy phase (low resolution raster):

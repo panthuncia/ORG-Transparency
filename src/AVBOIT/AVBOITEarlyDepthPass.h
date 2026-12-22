@@ -11,7 +11,7 @@
 namespace org { class Buffer; }
 namespace org { class PixelBuffer; }
 
-namespace oit {
+namespace org::oit {
 
 struct AvboitEarlyDepthFrameData {
     rhi::ClearValue clear{};
@@ -50,4 +50,4 @@ private:
     std::shared_ptr<org::PixelBuffer> m_earlyDepthTexture;
 };
 
-} // namespace oit
+} // namespace org::oit

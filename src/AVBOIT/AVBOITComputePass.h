@@ -12,7 +12,7 @@
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
 #include <ORGModuleServices/Modules/PassRevision.h>
 
-namespace oit {
+namespace org::oit {
 
 // The module's internal resources, which its passes read by name (PassBuilder::NameUse) but the graph is not given.
 namespace res::internal {
@@ -71,4 +71,4 @@ private:
 	org::modules::PipelineRevisionSet m_pipelineRevision;
 };
 
-} // namespace oit
+} // namespace org::oit

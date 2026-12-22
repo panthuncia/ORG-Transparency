@@ -8,10 +8,10 @@
 #include "Resources/Buffers/Buffer.h"
 #include "Resources/PixelBuffer.h"
 #include "Resources/GloballyIndexedResource.h"
-#include <OIT/OitResourceNames.h>
+#include <ORGTransparency/OitResourceNames.h>
 #include <ORGModuleServices/Modules/RecordHelpers.h>
 
-namespace oit {
+namespace org::oit {
 
 AvboitSetupPass::AvboitSetupPass(
     std::shared_ptr<org::Buffer> frameBuffer,
@@ -108,4 +108,4 @@ void AvboitSetupPass::Record(const AvboitSetupBindings& bindings, const AvboitSe
         recording.Commands().ClearRenderTargetView(recording.View(bindings.targets[target]), data.targetClears[target]);
 }
 
-} // namespace oit
+} // namespace org::oit

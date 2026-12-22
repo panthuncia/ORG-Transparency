@@ -1,4 +1,4 @@
-#include <OIT/OitAvboitExtension.h>
+#include <ORGTransparency/OitAvboitExtension.h>
 
 #include <algorithm>
 #include <array>
@@ -10,9 +10,9 @@
 #include <ORGModuleServices/Modules/ModuleHost.h>
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
 
-#include <OIT/OitAnchors.h>
-#include <OIT/OitAvboitTypes.h>
-#include <OIT/OitResourceNames.h>
+#include <ORGTransparency/OitAnchors.h>
+#include <ORGTransparency/OitAvboitTypes.h>
+#include <ORGTransparency/OitResourceNames.h>
 #include "AVBOIT/AVBOITComputePass.h"
 #include "AVBOIT/AVBOITEarlyDepthPass.h"
 #include "AVBOIT/AVBOITSetupPass.h"
@@ -45,21 +45,21 @@ std::shared_ptr<org::Buffer> CreateAliasedUnmaterializedStructuredBuffer(
 }
 
 constexpr std::string_view kSetupPassName = "Oit::TransparentExtinctionSetupPass";
-constexpr std::string_view kAdaptiveFitPassName = oit::kOccupancyBegin;
-constexpr std::string_view kOccupancyHistogramPassName = oit::kOccupancyEnd;
+constexpr std::string_view kAdaptiveFitPassName = org::oit::kOccupancyBegin;
+constexpr std::string_view kOccupancyHistogramPassName = org::oit::kOccupancyEnd;
 constexpr std::string_view kAdaptiveFitUpdatePassName = "Oit::TransparentExtinctionAdaptiveFitUpdatePass";
 constexpr std::string_view kDepthWarpPassName = "Oit::TransparentExtinctionDepthWarpPass";
 constexpr std::string_view kOccupancyRemapPassName = "Oit::TransparentExtinctionOccupancyRemapPass";
-constexpr std::string_view kSparseClearPassName = oit::kCaptureBegin;
-constexpr std::string_view kIntegratePassName = oit::kCaptureEnd;
+constexpr std::string_view kSparseClearPassName = org::oit::kCaptureBegin;
+constexpr std::string_view kIntegratePassName = org::oit::kCaptureEnd;
 constexpr std::string_view kEarlyDepthBuildPassName = "Oit::TransparentVBOITEarlyDepthBuildPass";
-constexpr std::string_view kEarlyDepthPassName = oit::kShadeBegin;
-constexpr std::string_view kResolvePassName = oit::kShadeEnd;
+constexpr std::string_view kEarlyDepthPassName = org::oit::kShadeBegin;
+constexpr std::string_view kResolvePassName = org::oit::kShadeEnd;
 constexpr std::string_view kTechniquePath = "Transparency::VBOIT";
 
 DirectX::XMUINT2 GetAVBOITLowResolution(const DirectX::XMUINT2& renderResolution)
 {
-    const uint32_t downsampleFactor = (std::max)(1u, oit::AvboitDefaultDownsampleFactor);
+    const uint32_t downsampleFactor = (std::max)(1u, org::oit::AvboitDefaultDownsampleFactor);
     return {
         (std::max)(1u, (renderResolution.x + downsampleFactor - 1u) / downsampleFactor),
         (std::max)(1u, (renderResolution.y + downsampleFactor - 1u) / downsampleFactor)
@@ -88,7 +88,7 @@ org::TextureDescription CreateAVBOITSliceVolumeDescription(const DirectX::XMUINT
 {
     org::TextureDescription desc = CreateAVBOITOccupancyDescription(renderResolution);
     desc.isArray = true;
-    desc.arraySize = oit::AvboitDefaultSliceCount;
+    desc.arraySize = org::oit::AvboitDefaultSliceCount;
     return desc;
 }
 
@@ -105,7 +105,7 @@ org::TextureDescription CreateAVBOITChromaticExtinctionDescription(const DirectX
 {
     org::TextureDescription desc = CreateAVBOITSliceVolumeDescription(renderResolution);
     desc.channels = 1;
-    desc.arraySize = oit::AvboitDefaultSliceCount * 3u;
+    desc.arraySize = org::oit::AvboitDefaultSliceCount * 3u;
     desc.format = rhi::Format::R32_UInt;
     desc.srvFormat = rhi::Format::R32_UInt;
     desc.uavFormat = rhi::Format::R32_UInt;
@@ -195,7 +195,7 @@ org::ExternalInsertPoint AlsoAfter(org::ExternalInsertPoint insertPoint, std::st
 
 } // namespace
 
-namespace oit {
+namespace org::oit {
 
 OitAvboitExtension::OitAvboitExtension(OitAvboitOptions options)
     : m_options(std::move(options))
@@ -520,4 +520,4 @@ void OitAvboitExtension::GatherStructuralPasses(org::RenderGraph&, std::vector<o
     }
 }
 
-} // namespace oit
+} // namespace org::oit

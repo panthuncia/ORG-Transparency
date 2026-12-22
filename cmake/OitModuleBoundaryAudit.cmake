@@ -2,7 +2,7 @@
 #   cmake -DOIT_MODULE_ROOT=<Plugins/Transparency> -P <this file>
 #
 # The module's C++ (include/, src/, samples/) may include OpenRenderGraph, ORGModuleServices, BasicRHI and its own headers. It
-# may not include a host's headers (BasicRenderer/...), a geometry provider's or another module's (CLod/..., VSM/..., Hair/...),
+# may not include a host's headers (BasicRenderer/...), a geometry provider's or another module's (ORGClusterLOD/..., ORGVirtualShadowMaps/..., ORGHair/...),
 # reach out of its tree with "../", or name a BasicRenderer resource (a Builtin:: token outside a comment).
 # Its shaders (shaders/, samples/shaders/) include only each other, through the "OitShaders/" prefix, the module ABI
 # (ORGModuleServices/) and the host's interfaces (OitHost/oit_*.hlsli).
@@ -35,7 +35,7 @@ foreach(_file IN LISTS _files)
         if(_blockProse)
             continue()
         endif()
-        if(_code MATCHES "#[ \t]*include[ \t]*[<\"](BasicRenderer/|basicrenderer/|CLod/|VSM/|Hair/|Integrations/)")
+        if(_code MATCHES "#[ \t]*include[ \t]*[<\"](BasicRenderer/|basicrenderer/|ORGClusterLOD/|ORGVirtualShadowMaps/|ORGHair/|Integrations/)")
             string(APPEND _violations "  ${_rel}:${_lineNumber}: includes a host or provider header: ${_line}\n")
         endif()
         if(_code MATCHES "#[ \t]*include[ \t]*[<\"]\\.\\./")

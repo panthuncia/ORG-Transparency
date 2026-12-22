@@ -1,7 +1,7 @@
 #ifndef AVBOIT_TYPES_HLSLI
 #define AVBOIT_TYPES_HLSLI
 
-// The AVBOIT GPU layouts and defaults (C++: OIT/OitAvboitTypes.h), and the module's debug views (OIT/OitDebugViews.h).
+// The AVBOIT GPU layouts and defaults (C++: ORGTransparency/OitAvboitTypes.h), and the module's debug views (ORGTransparency/OitDebugViews.h).
 
 static const uint AVBOIT_DEFAULT_SLICE_COUNT = 16u;
 static const uint AVBOIT_DEFAULT_VIRTUAL_SLICE_COUNT = 32u;

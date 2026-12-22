@@ -4,12 +4,12 @@
 #include "Render/PassBuilders.h"
 #include "Resources/Buffers/Buffer.h"
 #include "Resources/PixelBuffer.h"
-#include <OIT/OitAvboitTypes.h>
-#include <OIT/OitResourceNames.h>
+#include <ORGTransparency/OitAvboitTypes.h>
+#include <ORGTransparency/OitResourceNames.h>
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
 #include <ORGModuleServices/Modules/RecordHelpers.h>
 
-namespace oit {
+namespace org::oit {
 
 AvboitEarlyDepthPass::AvboitEarlyDepthPass(
     org::modules::IModulePipelineService& pipelines,
@@ -108,4 +108,4 @@ void AvboitEarlyDepthPass::Record(const AvboitEarlyDepthBindings& bindings,
     commands.EndPass();
 }
 
-} // namespace oit
+} // namespace org::oit

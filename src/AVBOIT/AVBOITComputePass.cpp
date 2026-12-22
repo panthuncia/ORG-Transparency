@@ -3,7 +3,7 @@
 #include "Render/PassBuilders.h"
 #include <ORGModuleServices/Modules/RecordHelpers.h>
 
-namespace oit {
+namespace org::oit {
 
 AvboitComputeBindings AvboitComputePass::Declare(org::PassBuilder& builder)
 {
@@ -33,4 +33,4 @@ void AvboitComputePass::Record(const AvboitComputeBindings& bindings, const Avbo
 	org::modules::record::DispatchCompute(context, bindings.pipeline, constants, frame.groupsX, frame.groupsY);
 }
 
-} // namespace oit
+} // namespace org::oit

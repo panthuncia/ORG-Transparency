@@ -6,9 +6,9 @@
 
 // The transparency module's debug views: what its integration pass shows of the AVBOIT volume for the active view, written
 // through the host's debug interface (oit.debug, OitHost/oit_debug.hlsli) as one normalized value per pixel. The host picks
-// the view each frame (oit::Frame::debugView) and maps its own debug outputs to these. HLSL: kOitDebugView* in
+// the view each frame (org::oit::Frame::debugView) and maps its own debug outputs to these. HLSL: kOitDebugView* in
 // avboitTypes.hlsli.
-namespace oit {
+namespace org::oit {
 
 	enum class DebugView : uint32_t {
 		None = 0,
@@ -28,4 +28,4 @@ namespace oit {
 		"AVBOIT depth distribution exponent",
 	};
 
-} // namespace oit
+} // namespace org::oit
